@@ -12,7 +12,6 @@ export const releases: Release[] = [
     highlights: [
       "Adds the AB Test resource with list, create, get, and update operations.",
       "Adds campaign management and analytics operations.",
-      "Extends the OAuth2 credential scopes with ab_test:write and campaign:read to support the new operations.",
     ],
     githubReleaseUrl: "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v0.4.0",
     npmUrl: "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/0.4.0",
@@ -30,7 +29,7 @@ export const releases: Release[] = [
       "Adds the Media Library resource with 5 operations for managing media assets.",
       "Omit null fields from media library asset updates.",
       "Adds the Ad Account resource and fixes listLinkedBusinesses request builder.",
-      "Extends the OAuth2 credential scopes with media_library:read and ads:read to support the new operations.",
+      "Extends the OAuth2 credential scopes with ads:write to support ad account operations.",
     ],
     githubReleaseUrl: "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v0.3.0",
     npmUrl: "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/0.3.0",
