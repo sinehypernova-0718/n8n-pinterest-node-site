@@ -124,6 +124,40 @@ describe("insert-pinterest-release", () => {
       }
     });
 
+    it("rejects a prerelease version with status published", () => {
+      const sandbox = makeSandbox();
+      const entry = {
+        ...validBase,
+        version: "1.2.3-rc.1",
+        date: "2026-12-02",
+        status: "published",
+        githubReleaseUrl:
+          "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
+        npmUrl:
+          "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3-rc.1",
+      };
+      const result = run(sandbox, entry);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("must use status: prerelease");
+    });
+
+    it("rejects a stable version with status prerelease", () => {
+      const sandbox = makeSandbox();
+      const entry = {
+        ...validBase,
+        version: "1.2.3",
+        date: "2026-12-02",
+        status: "prerelease",
+        githubReleaseUrl:
+          "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3",
+        npmUrl:
+          "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3",
+      };
+      const result = run(sandbox, entry);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("must use status: published");
+    });
+
     it("inserts without corrupting the existing release array", () => {
       const sandbox = makeSandbox();
       const entry = {

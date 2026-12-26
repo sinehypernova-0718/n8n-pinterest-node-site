@@ -2330,8 +2330,8 @@ jobs:
           shopt -s nullglob
           patch_files=(/tmp/gh-aw/aw-*.patch)
           if [ "${#patch_files[@]}" -eq 0 ]; then
-            echo "No patch artifact found; nothing to validate."
-            exit 0
+            echo "ERROR: No patch artifact found; cannot validate changed files. Failing closed." >&2
+            exit 1
           fi
           patch_file="${patch_files[0]}"
           unexpected=$(grep -E '^(\+\+\+ b/|--- a/)' "$patch_file" 2>/dev/null | sed -E 's/^(--- a\/|\+\+\+ b\/)//' | grep -vx 'data/releases.ts' | grep -vx '/dev/null' | sort -u)

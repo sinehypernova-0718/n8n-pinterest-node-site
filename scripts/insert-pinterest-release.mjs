@@ -117,6 +117,13 @@ const supportedStatuses = ["published", "prerelease"];
 if (!supportedStatuses.includes(entry.status)) {
   fail("unsupported release status: " + entry.status + " (expected " + supportedStatuses.join(" or ") + ")");
 }
+const hasPrereleaseSuffix = /^\d+\.\d+\.\d+-[0-9A-Za-z.-]+$/.test(entry.version);
+if (hasPrereleaseSuffix && entry.status !== "prerelease") {
+  fail("prerelease version " + entry.version + " must use status: prerelease");
+}
+if (!hasPrereleaseSuffix && entry.status !== "published") {
+  fail("stable version " + entry.version + " must use status: published");
+}
 
 const version = entry.version;
 const tag = "v" + version;
