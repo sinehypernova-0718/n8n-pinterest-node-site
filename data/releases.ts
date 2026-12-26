@@ -3,6 +3,40 @@ import { validateReleases } from "@/lib/release-schema";
 
 export const releases: Release[] = [
   {
+    version: "0.4.0",
+    date: "2026-12-05",
+    title: "AB Test & Campaign Management",
+    summary: "Adds the AB Test resource with list, create, get, and update operations and introduces campaign management and analytics operations.",
+    type: "feature",
+    featured: true,
+    highlights: [
+      "Adds the AB Test resource with list, create, get, and update operations.",
+      "Adds campaign management and analytics operations.",
+    ],
+    githubReleaseUrl: "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v0.4.0",
+    npmUrl: "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/0.4.0",
+    tags: ["ab-test", "campaign", "analytics"],
+    status: "published",
+  },
+  {
+    version: "0.3.0",
+    date: "2026-11-29",
+    title: "Media Library & Ad Account",
+    summary: "Adds the Media Library resource with 5 operations and the Ad Account resource with listLinkedBusinesses functionality.",
+    type: "feature",
+    featured: true,
+    highlights: [
+      "Adds the Media Library resource with 5 operations for managing media assets.",
+      "Omit null fields from media library asset updates.",
+      "Adds the Ad Account resource and fixes listLinkedBusinesses request builder.",
+      "Extends the OAuth2 credential scopes with ads:write to support ad account operations.",
+    ],
+    githubReleaseUrl: "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v0.3.0",
+    npmUrl: "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/0.3.0",
+    tags: ["media-library", "ad-account"],
+    status: "published",
+  },
+  {
     version: "0.2.0",
     date: "2026-11-16",
     title: "User Account & Entity History",
