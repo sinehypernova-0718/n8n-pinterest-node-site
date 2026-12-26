@@ -10,66 +10,52 @@ if (!inputPath) {
 
 const releasePath = path.resolve("data/releases.ts");
 const entry = JSON.parse(fs.readFileSync(path.resolve(inputPath), "utf8"));
-const allowedKeys = new Set([
-  "version", "date", "title", "summary", "type", "highlights",
-  "githubReleaseUrl", "npmUrl", "tags", "status",
-]);
-const requiredKeys = [
-  "version", "date", "title", "summary", "type", "highlights",
-  "githubReleaseUrl", "npmUrl", "status",
-];
+const allowedKeys = new Set(["version", "date", "title", "summary", "type", "highlights", "githubReleaseUrl", "npmUrl", "tags", "status"]);
+const requiredKeys = ["version", "date", "title", "summary", "type", "highlights", "githubReleaseUrl", "npmUrl", "status"];
 
 function fail(message) {
-  console.error(\`Release entry rejected: \${message}\`);
+  console.error("Release entry rejected: " + message);
   process.exit(1);
 }
 
 if (!entry || typeof entry !== "object" || Array.isArray(entry)) fail("expected one JSON object");
-for (const key of Object.keys(entry)) {
-  if (!allowedKeys.has(key)) fail(\`unexpected field '\${key}'\`);
-}
-for (const key of requiredKeys) {
-  if (!(key in entry)) fail(\`missing required field '\${key}'\`);
-}
+for (const key of Object.keys(entry)) if (!allowedKeys.has(key)) fail("unexpected field: " + key);
+for (const key of requiredKeys) if (!(key in entry)) fail("missing required field: " + key);
 
-if (typeof entry.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(entry.version)) {
-  fail("version must be a SemVer release version without the leading v");
-}
-if (typeof entry.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) fail("date must use YYYY-MM-DD");
-const parsedDate = new Date(\`\${entry.date}T00:00:00.000Z\`);
-if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== entry.date) fail("date is not a valid calendar date");
+if (typeof entry.version !== "string" || !/^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(entry.version)) fail("version must be SemVer without leading v");
+if (typeof entry.date !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(entry.date)) fail("date must use YYYY-MM-DD");
+const parsedDate = new Date(entry.date + "T00:00:00.000Z");
+if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== entry.date) fail("date is invalid");
 if (typeof entry.title !== "string" || !entry.title.trim() || entry.title.length > 100) fail("title must be 1–100 characters");
 if (typeof entry.summary !== "string" || !entry.summary.trim() || entry.summary.length > 300) fail("summary must be 1–300 characters");
 const types = ["initial", "feature", "improvement", "maintenance", "security", "breaking"];
-if (!types.includes(entry.type)) fail(\`type must be one of: \${types.join(", ")}\`);
+if (!types.includes(entry.type)) fail("unsupported release type");
 if (!Array.isArray(entry.highlights) || entry.highlights.length < 1 || entry.highlights.length > 8) fail("highlights must contain 1–8 items");
 if (entry.highlights.some((item) => typeof item !== "string" || !item.trim() || item.length > 300)) fail("each highlight must be a nonempty string of at most 300 characters");
 if (!Array.isArray(entry.tags) || entry.tags.length < 1 || entry.tags.length > 8 || entry.tags.some((tag) => typeof tag !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(tag))) fail("tags must contain 1–8 kebab-case strings");
 if (entry.status !== "published") fail("status must be published");
 
 const version = entry.version;
-const tag = \`v\${version}\`;
-const expectedReleaseUrl = \`https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/\${tag}\`;
-const expectedNpmUrl = \`https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/\${version}\`;
+const tag = "v" + version;
+const expectedReleaseUrl = "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/" + tag;
+const expectedNpmUrl = "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/" + version;
 if (entry.githubReleaseUrl !== expectedReleaseUrl) fail("githubReleaseUrl does not match the expected node release URL");
 if (entry.npmUrl !== expectedNpmUrl) fail("npmUrl does not match the expected package version URL");
 
 const source = fs.readFileSync(releasePath, "utf8");
-if (source.includes(\`version: "\${version}"\`) || source.includes(\`version: '\${version}'\`)) {
-  fail(\`version \${version} already exists in data/releases.ts\`);
+const versionLiteral = new RegExp("version\\\\s*:\\\\s*[\\\"\\\']" + version.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&") + "[\\\"\\\']");
+if (versionLiteral.test(source)) fail("version " + version + " already exists in data/releases.ts");
+
+const firstEntry = source.match(/version\\s*:\\s*["\\\'][^"\\\']+["\\\'][\\s\\S]*?date\\s*:\\s*["\\\'](\\d{4}-\\d{2}-\\d{2})["\\\']/);
+if (firstEntry && entry.date > firstEntry[1]) {
+  // New releases must be no older than the currently newest record.
+} else if (firstEntry && entry.date < firstEntry[1]) {
+  fail("release date " + entry.date + " is older than the current newest entry " + firstEntry[1]);
 }
 
-const firstEntry = source.match(/version\s*:\s*["'][^"']+["'][\s\S]*?date\s*:\s*["'](\d{4}-\d{2}-\d{2})["']/);
-if (firstEntry && entry.date < firstEntry[1]) {
-  fail(\`release date \${entry.date} is older than the current newest entry \${firstEntry[1]}\`);
-}
-
-const insertionPoint = "export const releases: Release[] = [\n";
+const insertionPoint = "export const releases: Release[] = [\\n";
 if (!source.includes(insertionPoint)) fail("could not find the releases array insertion point");
-const formattedEntry = JSON.stringify(entry, null, 2)
-  .split("\n")
-  .map((line) => \`  \${line}\`)
-  .join("\n");
-const updated = source.replace(insertionPoint, \`\${insertionPoint}\${formattedEntry},\n\`);
+const formattedEntry = JSON.stringify(entry, null, 2).split("\\n").map((line) => "  " + line).join("\\n");
+const updated = source.replace(insertionPoint, insertionPoint + formattedEntry + ",\\n");
 fs.writeFileSync(releasePath, updated, "utf8");
-console.log(\`Inserted published release \${tag} into data/releases.ts\`);
+console.log("Inserted published release " + tag + " into data/releases.ts");
