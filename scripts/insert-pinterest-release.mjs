@@ -113,7 +113,10 @@ if (
 ) {
   fail("tags must contain 1–8 kebab-case strings");
 }
-if (entry.status !== "published") fail("status must be published");
+const supportedStatuses = ["published", "prerelease"];
+if (!supportedStatuses.includes(entry.status)) {
+  fail("unsupported release status: " + entry.status + " (expected " + supportedStatuses.join(" or ") + ")");
+}
 
 const version = entry.version;
 const tag = "v" + version;
@@ -165,4 +168,4 @@ const updated = source.replace(
   (match) => match + formattedEntry + ",\r\n",
 );
 fs.writeFileSync(releasePath, updated, "utf8");
-console.log("Inserted published release " + tag + " into data/releases.ts");
+console.log("Inserted release " + tag + " (" + entry.status + ") into data/releases.ts");

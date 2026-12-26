@@ -12,6 +12,7 @@ max-ai-credits: 50
 safe-outputs:
   create-pull-request:
     max: 1
+    max-patch-files: 1
     title-prefix: "chore(releases): "
     reviewers:
       - sinehypernova-0718
@@ -49,7 +50,7 @@ Generate exactly one JSON object with:
 - `githubReleaseUrl`: exact `release_url`
 - `npmUrl`: `https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/<version>`
 - `tags`: 2–6 short kebab-case topic tags
-- `status`: `published`
+- `status`: `published` for a stable release, or `prerelease` when the GitHub release is marked as a prerelease (or the tag carries a prerelease suffix such as `-rc.1`). Derive this from the GitHub release metadata or validated tag information — never from an AI-generated preference.
 
 Do not invent functionality, operation counts, scopes, dates, or merged PRs. If source material is insufficient, stop without opening a PR and report the missing information.
 
@@ -59,8 +60,9 @@ Do not invent functionality, operation counts, scopes, dates, or merged PRs. If 
 2. Run `node scripts/insert-pinterest-release.mjs /tmp/gh-aw/agent/pinterest-release-entry.json`.
 3. The script is authoritative. If it rejects the entry, do not bypass it or edit `data/releases.ts` manually.
 4. Inspect the diff. Only `data/releases.ts` may change during the run.
-5. Run `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run type-check`, and `pnpm run build`.
-6. If any command fails, do not open a PR. Report the failing command and error.
+5. Validate the changed files deterministically before opening a PR: if any file other than `data/releases.ts` is modified, stop the workflow and do not create a PR.
+6. Run `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run type-check`, and `pnpm run build`.
+7. If any command fails, do not open a PR. Report the failing command and error.
 
 ## Pull request
 
@@ -72,4 +74,4 @@ If insertion and all checks succeed, open one PR against `master`:
 - State that the record was generated from the published release and changelog.
 - Do not merge the PR.
 - Request review from `sinehypernova-0718` using the configured safe output.
-- Do not modify website components, schema, dependencies, workflows, or unrelated release entries.
+- Only `data/releases.ts` may change; no website components, schema, dependencies, workflows, or unrelated release entries.
