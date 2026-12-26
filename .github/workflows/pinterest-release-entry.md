@@ -45,7 +45,7 @@ Generate exactly one JSON object with:
 - `title`: concise factual title
 - `summary`: one concise factual sentence
 - `type`: one of `initial`, `feature`, `improvement`, `maintenance`, `security`, `breaking`
-- `highlights`: 2–6 concise facts from the supplied release body and changelog section
+- `highlights`: 2 to 6 concise facts from the supplied release body and changelog section
 - `githubReleaseUrl`: exact `release_url`
 - `npmUrl`: `https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/<version>`
 - `tags`: 2–6 short kebab-case topic tags
@@ -55,8 +55,8 @@ Do not invent functionality, operation counts, scopes, dates, or merged PRs. If 
 
 ## Deterministic insertion and checks
 
-1. Write the object as JSON to `/tmp/pinterest-release-entry.json`.
-2. Run `node scripts/insert-pinterest-release.mjs /tmp/pinterest-release-entry.json`.
+1. Write the object as JSON to `/tmp/gh-aw/agent/pinterest-release-entry.json`.
+2. Run `node scripts/insert-pinterest-release.mjs /tmp/gh-aw/agent/pinterest-release-entry.json`.
 3. The script is authoritative. If it rejects the entry, do not bypass it or edit `data/releases.ts` manually.
 4. Inspect the diff. Only `data/releases.ts` may change during the run.
 5. Run `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run type-check`, and `pnpm run build`.
