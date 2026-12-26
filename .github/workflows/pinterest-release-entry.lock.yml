@@ -2334,7 +2334,15 @@ jobs:
             exit 1
           fi
           patch_file="${patch_files[0]}"
-          unexpected=$(grep -E '^(\+\+\+ b/|--- a/)' "$patch_file" 2>/dev/null | sed -E 's/^(--- a\/|\+\+\+ b\/)//' | grep -vx 'data/releases.ts' | grep -vx '/dev/null' | sort -u)
+          unexpected=$(
+            {
+              # diff --git headers catch all file types, including binary patches
+              # that have no --- a/ / +++ b/ lines.
+              grep -E '^diff --git ' "$patch_file" 2>/dev/null | sed -E 's/^diff --git a\/(.*) b\//\1/'
+              # --- / +++ headers catch text-file patches.
+              grep -E '^(--- a\/|\+\+\+ b\/)' "$patch_file" 2>/dev/null | sed -E 's/^(--- a\/|\+\+\+ b\/)//'
+            } | grep -vx 'data/releases.ts' | grep -vx '/dev/null' | sort -u
+          )
           if [ -n "$unexpected" ]; then
             {
               echo "ERROR: generated PR would modify files other than data/releases.ts:"

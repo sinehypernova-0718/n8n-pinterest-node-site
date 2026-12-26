@@ -192,13 +192,22 @@ describe("insert-pinterest-release", () => {
 describe("changed-file validation (PR restricted to data/releases.ts)", () => {
   // Mirrors the deterministic shell step in .github/workflows/pinterest-release-entry.lock.yml
   // that fails closed when a generated PR would touch any file other than data/releases.ts.
+  // Both --- a/ / +++ b/ headers (text patches) and diff --git headers (binary patches too)
+  // are inspected, since binary patches can lack --- / +++ lines.
   function unexpectedFiles(patch: string): string[] {
-    const lines = patch.match(/^(--- a\/|\+\+\+ b\/)/m)
-      ? patch
-          .match(/^(--- a\/|\+\+\+ b\/)[^\r\n]*/gm)!
-          .map((line) => line.replace(/^(--- a\/|\+\+\+ b\/)/, ""))
-      : [];
-    return [...new Set(lines)].filter(
+    const paths = new Set<string>();
+    for (const line of patch.split("\n")) {
+      const mDiff = line.match(/^diff --git a\/(.*) b\//);
+      if (mDiff) {
+        paths.add(mDiff[1]);
+        continue;
+      }
+      const mHeader = line.match(/^(--- a\/|\+\+\+ b\/)(.*)$/);
+      if (mHeader) {
+        paths.add(mHeader[2]);
+      }
+    }
+    return [...paths].filter(
       (p) => p !== "data/releases.ts" && p !== "/dev/null",
     );
   }
@@ -221,5 +230,15 @@ describe("changed-file validation (PR restricted to data/releases.ts)", () => {
   it("is rejected when only unrelated files are modified", () => {
     const patch = `diff --git a/other.ts b/other.ts\n--- a/other.ts\n+++ b/other.ts\n@@ -1 +1 @@\n-old\n+new`;
     expect(unexpectedFiles(patch)).toEqual(["other.ts"]);
+  });
+
+  it("is rejected when a binary patch evades --- / +++ headers", () => {
+    const patch = `diff --git a/data/releases.ts b/data/releases.ts\n--- a/data/releases.ts\n+++ b/data/releases.ts\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/secret.bin b/secret.bin\nindex 1111111..2222222 100644\nBinary files a/secret.bin and b/secret.bin differ`;
+    expect(unexpectedFiles(patch)).toEqual(["secret.bin"]);
+  });
+
+  it("is rejected when only a binary patch touches an unrelated file", () => {
+    const patch = `diff --git a/config.yml b/config.yml\nindex 1111111..2222222 100644\nBinary files a/config.yml and b/config.yml differ`;
+    expect(unexpectedFiles(patch)).toEqual(["config.yml"]);
   });
 });
