@@ -3,11 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 
 const inputPath = process.argv[2];
+const eventPath = process.argv[3] || process.env.GITHUB_EVENT_PATH || "";
 if (!inputPath) {
   console.error(
-    "Usage: node scripts/insert-pinterest-release.mjs <release-entry.json>",
+    "Usage: node scripts/insert-pinterest-release.mjs <release-entry.json> [github-event.json]",
   );
   process.exit(2);
+}
+if (!eventPath) {
+  console.error(
+    "Release entry rejected: the trusted GitHub dispatch event JSON is required (pass GITHUB_EVENT_PATH as the second argument)",
+  );
+  process.exit(1);
 }
 
 const releasePath = path.resolve("data/releases.ts");
@@ -23,7 +30,6 @@ const allowedKeys = new Set([
   "npmUrl",
   "tags",
   "status",
-  "prerelease",
 ]);
 const requiredKeys = [
   "version",
@@ -35,7 +41,6 @@ const requiredKeys = [
   "githubReleaseUrl",
   "npmUrl",
   "status",
-  "prerelease",
 ];
 
 function fail(message) {
@@ -50,6 +55,56 @@ for (const key of Object.keys(entry)) {
 }
 for (const key of requiredKeys) {
   if (!(key in entry)) fail("missing required field: " + key);
+}
+
+// The trusted repository_dispatch event is read directly by this script. The
+// authoritative prerelease boolean and the other payload fields must not come
+// from the generated entry, which is untrusted agent output.
+let event;
+try {
+  event = JSON.parse(fs.readFileSync(path.resolve(eventPath), "utf8"));
+} catch (error) {
+  fail("could not read the GitHub dispatch event JSON: " + error.message);
+}
+if (!event || typeof event !== "object" || Array.isArray(event))
+  fail("expected the GitHub dispatch event JSON object");
+if (event.action !== "pinterest_release_published")
+  fail("unexpected dispatch action: " + event.action);
+const payload = event.client_payload;
+if (
+  !payload ||
+  typeof payload !== "object" ||
+  Array.isArray(payload) ||
+  payload.source_repository !== "sinehypernova-0718/n8n-nodes-pinterest"
+) {
+  fail("unexpected dispatch source repository");
+}
+if (typeof payload.prerelease !== "boolean") {
+  fail(
+    "dispatch payload prerelease must be a boolean (true or false); it is never defaulted",
+  );
+}
+if (
+  typeof payload.published_at !== "string" ||
+  !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(payload.published_at)
+) {
+  fail("dispatch payload published_at must be a UTC ISO-8601 timestamp");
+}
+if (payload.tag_name !== "v" + String(entry.version)) {
+  fail(
+    "dispatch tag_name " +
+      JSON.stringify(payload.tag_name) +
+      " does not match the entry version " +
+      entry.version,
+  );
+}
+if (entry.date !== payload.published_at.slice(0, 10)) {
+  fail(
+    "date " +
+      entry.date +
+      " does not match the dispatch payload published_at " +
+      payload.published_at,
+  );
 }
 
 if (
@@ -119,18 +174,19 @@ const supportedStatuses = ["published", "prerelease"];
 if (!supportedStatuses.includes(entry.status)) {
   fail("unsupported release status: " + entry.status + " (expected " + supportedStatuses.join(" or ") + ")");
 }
-// The GitHub release `prerelease` boolean is the authoritative source of
-// truth. Missing, malformed, or non-boolean metadata is rejected; it is never
-// defaulted to a published release.
-if (typeof entry.prerelease !== "boolean") {
-  fail("prerelease metadata must be a boolean (true or false)");
-}
-const expectedStatus = entry.prerelease ? "prerelease" : "published";
+// The status must follow the authoritative prerelease boolean from the
+// trusted dispatch payload. prerelease=true maps to prerelease,
+// prerelease=false maps to published. Conflicts are rejected.
+const expectedStatus = payload.prerelease ? "prerelease" : "published";
 if (entry.status !== expectedStatus) {
   fail(
-    "status " + entry.status +
-    " conflicts with authoritative prerelease metadata " + entry.prerelease +
-    " (expected " + expectedStatus + ")",
+    "status " +
+      entry.status +
+      " conflicts with the dispatch payload prerelease metadata " +
+      payload.prerelease +
+      " (expected " +
+      expectedStatus +
+      ")",
   );
 }
 
@@ -142,8 +198,11 @@ const expectedReleaseUrl =
 const expectedNpmUrl =
   "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/" +
   version;
-if (entry.githubReleaseUrl !== expectedReleaseUrl) {
-  fail("githubReleaseUrl does not match the expected node release URL");
+if (payload.release_url !== expectedReleaseUrl) {
+  fail("dispatch payload release_url does not match the expected node release URL");
+}
+if (entry.githubReleaseUrl !== payload.release_url) {
+  fail("githubReleaseUrl does not match the dispatch payload release_url");
 }
 if (entry.npmUrl !== expectedNpmUrl) {
   fail("npmUrl does not match the expected package version URL");

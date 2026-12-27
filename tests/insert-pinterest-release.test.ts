@@ -17,14 +17,32 @@ function makeSandbox() {
   return root;
 }
 
-function run(sandbox: string, entry: Record<string, unknown>) {
+// Writes the entry JSON and the trusted GitHub dispatch event JSON, then runs
+// the script with both files. Passing `null` for the event omits the event
+// argument entirely (and clears GITHUB_EVENT_PATH) so the no-event path can
+// be tested.
+function run(
+  sandbox: string,
+  entry: Record<string, unknown>,
+  event: Record<string, unknown> | null,
+) {
   const entryPath = path.join(sandbox, "entry.json");
   fs.writeFileSync(entryPath, JSON.stringify(entry), "utf8");
+  const args = [SCRIPT, entryPath];
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (event === null) {
+    delete env.GITHUB_EVENT_PATH;
+  } else {
+    const eventPath = path.join(sandbox, "event.json");
+    fs.writeFileSync(eventPath, JSON.stringify(event), "utf8");
+    args.push(eventPath);
+  }
   try {
-    const stdout = execFileSync("node", [SCRIPT, entryPath], {
+    const stdout = execFileSync("node", args, {
       cwd: sandbox,
       encoding: "utf8",
       maxBuffer: 10 * 1024 * 1024,
+      env,
     });
     return { ok: true, stdout: String(stdout), stderr: "" };
   } catch (err: any) {
@@ -45,6 +63,36 @@ function countVersions(text: string) {
   return (text.match(/(?:version\s*:\s*["']|"version"\s*:\s*["'])/g) || []).length;
 }
 
+// The trusted repository_dispatch event, mirroring the payload the node
+// repository's dispatch workflow sends.
+function makeEvent(payloadOverrides: Record<string, unknown> = {}) {
+  return {
+    action: "pinterest_release_published",
+    client_payload: {
+      source_repository: "sinehypernova-0718/n8n-nodes-pinterest",
+      tag_name: "v1.0.0",
+      release_url:
+        "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
+      published_at: "2026-12-01T10:00:00Z",
+      release_body: "",
+      changelog_section: "",
+      prerelease: false,
+      ...payloadOverrides,
+    },
+  };
+}
+
+function suffixedEvent(payloadOverrides: Record<string, unknown> = {}) {
+  return makeEvent({
+    tag_name: "v1.2.3-rc.1",
+    release_url:
+      "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
+    published_at: "2026-12-02T10:00:00Z",
+    prerelease: true,
+    ...payloadOverrides,
+  });
+}
+
 const validBase = {
   title: "Test Release",
   summary: "A test release entry.",
@@ -53,41 +101,39 @@ const validBase = {
   tags: ["test"],
 };
 
+function stableEntry(overrides: Record<string, unknown> = {}) {
+  return {
+    ...validBase,
+    version: "1.0.0",
+    date: "2026-12-01",
+    status: "published",
+    githubReleaseUrl:
+      "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
+    npmUrl:
+      "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
+    ...overrides,
+  };
+}
+
+function suffixedEntry(overrides: Record<string, unknown> = {}) {
+  return {
+    ...validBase,
+    version: "1.2.3-rc.1",
+    date: "2026-12-02",
+    status: "prerelease",
+    githubReleaseUrl:
+      "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
+    npmUrl:
+      "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3-rc.1",
+    ...overrides,
+  };
+}
+
 describe("insert-pinterest-release", () => {
-  function stableEntry(overrides: Record<string, unknown> = {}) {
-    return {
-      ...validBase,
-      version: "1.0.0",
-      date: "2026-12-01",
-      status: "published",
-      prerelease: false,
-      githubReleaseUrl:
-        "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
-      npmUrl:
-        "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
-      ...overrides,
-    };
-  }
-
-  function suffixedEntry(overrides: Record<string, unknown> = {}) {
-    return {
-      ...validBase,
-      version: "1.2.3-rc.1",
-      date: "2026-12-02",
-      status: "prerelease",
-      prerelease: true,
-      githubReleaseUrl:
-        "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
-      npmUrl:
-        "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3-rc.1",
-      ...overrides,
-    };
-  }
-
-  describe("status validation against authoritative prerelease metadata", () => {
+  describe("status validation against the trusted dispatch payload", () => {
     it("accepts a stable version with prerelease=false and status published", () => {
       const sandbox = makeSandbox();
-      const result = run(sandbox, stableEntry());
+      const result = run(sandbox, stableEntry(), makeEvent());
       expect(result.ok).toBe(true);
       expect(result.stderr).toBe("");
       const text = releaseText(sandbox);
@@ -98,14 +144,20 @@ describe("insert-pinterest-release", () => {
 
     it("rejects a stable version with prerelease=false and status prerelease", () => {
       const sandbox = makeSandbox();
-      const result = run(sandbox, stableEntry({ status: "prerelease" }));
+      const result = run(sandbox, stableEntry({ status: "prerelease" }), makeEvent());
       expect(result.ok).toBe(false);
-      expect(result.stderr).toContain("conflicts with authoritative prerelease metadata");
+      expect(result.stderr).toContain(
+        "conflicts with the dispatch payload prerelease metadata",
+      );
     });
 
     it("accepts a stable version with prerelease=true and status prerelease", () => {
       const sandbox = makeSandbox();
-      const result = run(sandbox, stableEntry({ status: "prerelease", prerelease: true }));
+      const result = run(
+        sandbox,
+        stableEntry({ status: "prerelease" }),
+        makeEvent({ prerelease: true }),
+      );
       expect(result.ok).toBe(true);
       expect(result.stderr).toBe("");
       const text = releaseText(sandbox);
@@ -115,18 +167,19 @@ describe("insert-pinterest-release", () => {
 
     it("rejects a stable version with prerelease=true and status published", () => {
       const sandbox = makeSandbox();
-      const result = run(sandbox, stableEntry({ prerelease: true }));
+      const result = run(sandbox, stableEntry(), makeEvent({ prerelease: true }));
       expect(result.ok).toBe(false);
-      expect(result.stderr).toContain("conflicts with authoritative prerelease metadata");
+      expect(result.stderr).toContain(
+        "conflicts with the dispatch payload prerelease metadata",
+      );
     });
 
-    it("follows authoritative metadata (not the suffix) for a suffixed version marked published", () => {
-      // A prerelease-suffix version whose authoritative metadata says
-      // prerelease=false must use status published.
+    it("follows the payload (not the suffix) for a suffixed version marked published", () => {
       const sandbox = makeSandbox();
       const result = run(
         sandbox,
-        suffixedEntry({ status: "published", prerelease: false }),
+        suffixedEntry({ status: "published" }),
+        suffixedEvent({ prerelease: false }),
       );
       expect(result.ok).toBe(true);
       expect(result.stderr).toBe("");
@@ -137,7 +190,7 @@ describe("insert-pinterest-release", () => {
 
     it("accepts a prerelease-suffix version with prerelease=true and status prerelease", () => {
       const sandbox = makeSandbox();
-      const result = run(sandbox, suffixedEntry());
+      const result = run(sandbox, suffixedEntry(), suffixedEvent());
       expect(result.ok).toBe(true);
       expect(result.stderr).toBe("");
       const text = releaseText(sandbox);
@@ -147,35 +200,132 @@ describe("insert-pinterest-release", () => {
 
     it("rejects a prerelease-suffix version with prerelease=true and status published", () => {
       const sandbox = makeSandbox();
-      const result = run(sandbox, suffixedEntry({ status: "published" }));
+      const result = run(sandbox, suffixedEntry({ status: "published" }), suffixedEvent());
       expect(result.ok).toBe(false);
-      expect(result.stderr).toContain("conflicts with authoritative prerelease metadata");
-    });
-
-    it("rejects missing prerelease metadata", () => {
-      const sandbox = makeSandbox();
-      const entry = stableEntry();
-      const { prerelease: _omitted, ...withoutPrerelease } = entry;
-      const result = run(sandbox, withoutPrerelease);
-      expect(result.ok).toBe(false);
-      expect(result.stderr).toMatch(
-        /(missing required field: prerelease|prerelease metadata must be a boolean)/,
+      expect(result.stderr).toContain(
+        "conflicts with the dispatch payload prerelease metadata",
       );
     });
 
-    it("rejects malformed or non-boolean prerelease metadata", () => {
+    it("rejects an AI-supplied prerelease field in the entry", () => {
+      const sandbox = makeSandbox();
+      const result = run(sandbox, stableEntry({ prerelease: true }), makeEvent());
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("unexpected field: prerelease");
+    });
+
+    it("rejects a missing payload prerelease boolean", () => {
+      const sandbox = makeSandbox();
+      const event = makeEvent();
+      delete (event.client_payload as { prerelease?: unknown }).prerelease;
+      const result = run(sandbox, stableEntry(), event);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain(
+        "dispatch payload prerelease must be a boolean",
+      );
+    });
+
+    it("rejects malformed or non-boolean payload prerelease metadata", () => {
       const sandbox = makeSandbox();
       for (const prerelease of ["true", "yes", 1, null, "published", []]) {
-        const result = run(sandbox, stableEntry({ prerelease: prerelease as any }));
+        const result = run(
+          sandbox,
+          stableEntry(),
+          makeEvent({ prerelease: prerelease as any }),
+        );
         expect(result.ok).toBe(false);
-        expect(result.stderr).toContain("prerelease metadata must be a boolean");
+        expect(result.stderr).toContain(
+          "dispatch payload prerelease must be a boolean",
+        );
       }
+    });
+
+    it("rejects a missing event (no argument and no GITHUB_EVENT_PATH)", () => {
+      const sandbox = makeSandbox();
+      const result = run(sandbox, stableEntry(), null);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain(
+        "trusted GitHub dispatch event JSON is required",
+      );
+    });
+
+    it("rejects an event whose tag does not match the entry version", () => {
+      const sandbox = makeSandbox();
+      const result = run(
+        sandbox,
+        stableEntry(),
+        makeEvent({ tag_name: "v9.9.9" }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("does not match the entry version");
+    });
+
+    it("rejects an event with an unexpected dispatch action", () => {
+      const sandbox = makeSandbox();
+      const event = makeEvent();
+      event.action = "some_other_event";
+      const result = run(sandbox, stableEntry(), event);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("unexpected dispatch action");
+    });
+
+    it("rejects an event from an unexpected source repository", () => {
+      const sandbox = makeSandbox();
+      const result = run(
+        sandbox,
+        stableEntry(),
+        makeEvent({ source_repository: "someone/else/repo" }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("unexpected dispatch source repository");
+    });
+
+    it("rejects a date that does not match the payload published_at", () => {
+      const sandbox = makeSandbox();
+      const result = run(
+        sandbox,
+        stableEntry({ date: "2026-11-30" }),
+        makeEvent(),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain(
+        "does not match the dispatch payload published_at",
+      );
+    });
+
+    it("rejects a payload release_url that is not the canonical tag URL", () => {
+      const sandbox = makeSandbox();
+      const result = run(
+        sandbox,
+        stableEntry(),
+        makeEvent({ release_url: "https://example.com/not-canonical" }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain(
+        "dispatch payload release_url does not match the expected node release URL",
+      );
+    });
+
+    it("rejects an entry githubReleaseUrl that differs from the payload release_url", () => {
+      const sandbox = makeSandbox();
+      const result = run(
+        sandbox,
+        stableEntry({
+          githubReleaseUrl:
+            "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v0.0.1",
+        }),
+        makeEvent(),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain(
+        "does not match the dispatch payload release_url",
+      );
     });
 
     it("rejects unsupported release statuses", () => {
       const sandbox = makeSandbox();
       for (const status of ["yanked", "invalid", "draft", ""]) {
-        const result = run(sandbox, stableEntry({ status }));
+        const result = run(sandbox, stableEntry({ status }), makeEvent());
         expect(result.ok).toBe(false);
         expect(result.stderr).toContain("unsupported release status");
       }
@@ -183,18 +333,18 @@ describe("insert-pinterest-release", () => {
 
     it("rejects a replay of an already inserted version", () => {
       const sandbox = makeSandbox();
-      const first = run(sandbox, stableEntry());
+      const first = run(sandbox, stableEntry(), makeEvent());
       expect(first.ok).toBe(true);
       // The stored entry is JSON-formatted ("version": "1.0.0"); a replay must
       // detect that duplicate even though the key is quoted.
-      const second = run(sandbox, stableEntry());
+      const second = run(sandbox, stableEntry(), makeEvent());
       expect(second.ok).toBe(false);
       expect(second.stderr).toContain("already exists");
     });
 
     it("inserts without corrupting the existing release array", () => {
       const sandbox = makeSandbox();
-      const result = run(sandbox, stableEntry());
+      const result = run(sandbox, stableEntry(), makeEvent());
       expect(result.ok).toBe(true);
       const text = releaseText(sandbox);
       // every baseline entry survives unchanged
