@@ -17,6 +17,10 @@ safe-outputs:
     reviewers:
       - sinehypernova-0718
     draft: false
+  steps:
+    - name: Validate generated release changes against the trusted dispatch event
+      if: contains(needs.agent.outputs.output_types, 'create_pull_request')
+      run: node scripts/validate-release-patch.mjs "$GITHUB_EVENT_PATH" /tmp/gh-aw
 ---
 
 # Publish a Pinterest node release entry to the website
@@ -63,7 +67,7 @@ Do not invent functionality, operation counts, scopes, dates, or merged PRs. If 
 2. Run `node scripts/insert-pinterest-release.mjs /tmp/gh-aw/agent/pinterest-release-entry.json "$GITHUB_EVENT_PATH"`.
 3. The script is authoritative. It independently reads the trusted dispatch event and rejects any entry whose `status` conflicts with the payload's `prerelease` boolean, any entry with missing or non-boolean prerelease metadata, and any entry whose `version`, `date`, or `githubReleaseUrl` conflicts with the event. If it rejects the entry, do not bypass it or edit `data/releases.ts` manually.
 4. Inspect the diff. Only `data/releases.ts` may change during the run.
-5. Validate the changed files deterministically before opening a PR: if any file other than `data/releases.ts` is modified, stop the workflow and do not create a PR.
+5. The workflow's safe-outputs job independently validates the generated patch against the trusted dispatch event before creating any pull request. Only `data/releases.ts` may change, and the inserted `version`, `date`, `githubReleaseUrl`, `npmUrl`, and `status` must match the event payload, with `status` derived from the payload's `prerelease` boolean. If that validation fails, no pull request is created — do not attempt to work around it.
 6. Run `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run type-check`, and `pnpm run build`.
 7. If any command fails, do not open a PR. Report the failing command and error.
 
