@@ -121,9 +121,8 @@ const hasPrereleaseSuffix = /^\d+\.\d+\.\d+-[0-9A-Za-z.-]+$/.test(entry.version)
 if (hasPrereleaseSuffix && entry.status !== "prerelease") {
   fail("prerelease version " + entry.version + " must use status: prerelease");
 }
-if (!hasPrereleaseSuffix && entry.status !== "published") {
-  fail("stable version " + entry.version + " must use status: published");
-}
+// A stable tag (no prerelease suffix) may still be a GitHub prerelease marked
+// in release metadata, so both published and prerelease statuses are valid.
 
 const version = entry.version;
 const tag = "v" + version;
@@ -143,7 +142,9 @@ if (entry.npmUrl !== expectedNpmUrl) {
 const source = fs.readFileSync(releasePath, "utf8");
 if (
   source.includes('version: "' + version + '"') ||
-  source.includes("version: '" + version + "'")
+  source.includes("version: '" + version + "'") ||
+  source.includes('"version": "' + version + '"') ||
+  source.includes("\"version\": '" + version + "'")
 ) {
   fail("version " + version + " already exists in data/releases.ts");
 }

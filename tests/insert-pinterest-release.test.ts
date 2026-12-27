@@ -141,7 +141,7 @@ describe("insert-pinterest-release", () => {
       expect(result.stderr).toContain("must use status: prerelease");
     });
 
-    it("rejects a stable version with status prerelease", () => {
+    it("accepts a metadata-marked prerelease with a stable tag", () => {
       const sandbox = makeSandbox();
       const entry = {
         ...validBase,
@@ -154,8 +154,32 @@ describe("insert-pinterest-release", () => {
           "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3",
       };
       const result = run(sandbox, entry);
-      expect(result.ok).toBe(false);
-      expect(result.stderr).toContain("must use status: published");
+      expect(result.ok).toBe(true);
+      expect(result.stderr).toBe("");
+      const text = releaseText(sandbox);
+      expect(text).toContain('"version": "1.2.3"');
+      expect(text).toContain('"status": "prerelease"');
+    });
+
+    it("rejects a replay of an already inserted version", () => {
+      const sandbox = makeSandbox();
+      const entry = {
+        ...validBase,
+        version: "1.0.0",
+        date: "2026-12-01",
+        status: "published",
+        githubReleaseUrl:
+          "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
+        npmUrl:
+          "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
+      };
+      const first = run(sandbox, entry);
+      expect(first.ok).toBe(true);
+      // The stored entry is JSON-formatted ("version": "1.0.0"); a replay must
+      // detect that duplicate even though the key is quoted.
+      const second = run(sandbox, entry);
+      expect(second.ok).toBe(false);
+      expect(second.stderr).toContain("already exists");
     });
 
     it("inserts without corrupting the existing release array", () => {
