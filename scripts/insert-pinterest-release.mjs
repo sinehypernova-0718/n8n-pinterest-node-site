@@ -23,6 +23,7 @@ const allowedKeys = new Set([
   "npmUrl",
   "tags",
   "status",
+  "prerelease",
 ]);
 const requiredKeys = [
   "version",
@@ -34,6 +35,7 @@ const requiredKeys = [
   "githubReleaseUrl",
   "npmUrl",
   "status",
+  "prerelease",
 ];
 
 function fail(message) {
@@ -117,12 +119,20 @@ const supportedStatuses = ["published", "prerelease"];
 if (!supportedStatuses.includes(entry.status)) {
   fail("unsupported release status: " + entry.status + " (expected " + supportedStatuses.join(" or ") + ")");
 }
-const hasPrereleaseSuffix = /^\d+\.\d+\.\d+-[0-9A-Za-z.-]+$/.test(entry.version);
-if (hasPrereleaseSuffix && entry.status !== "prerelease") {
-  fail("prerelease version " + entry.version + " must use status: prerelease");
+// The GitHub release `prerelease` boolean is the authoritative source of
+// truth. Missing, malformed, or non-boolean metadata is rejected; it is never
+// defaulted to a published release.
+if (typeof entry.prerelease !== "boolean") {
+  fail("prerelease metadata must be a boolean (true or false)");
 }
-// A stable tag (no prerelease suffix) may still be a GitHub prerelease marked
-// in release metadata, so both published and prerelease statuses are valid.
+const expectedStatus = entry.prerelease ? "prerelease" : "published";
+if (entry.status !== expectedStatus) {
+  fail(
+    "status " + entry.status +
+    " conflicts with authoritative prerelease metadata " + entry.prerelease +
+    " (expected " + expectedStatus + ")",
+  );
+}
 
 const version = entry.version;
 const tag = "v" + version;

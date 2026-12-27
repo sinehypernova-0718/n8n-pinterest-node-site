@@ -51,15 +51,16 @@ Generate exactly one JSON object with:
 - `githubReleaseUrl`: exact `release_url`
 - `npmUrl`: `https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/<version>`
 - `tags`: 2–6 short kebab-case topic tags
-- `status`: `published` when `client_payload.prerelease` is `false`, or `prerelease` when `client_payload.prerelease` is `true`. The payload's `prerelease` boolean is authoritative; the tag suffix (such as `-rc.1`) is a secondary signal only for validation. Never infer prerelease status from an AI-generated field.
+- `status`: `published` when the authoritative `prerelease` boolean is `false`, or `prerelease` when it is `true`
+- `prerelease`: the authoritative GitHub Release `prerelease` boolean. Use `client_payload.prerelease`; if that is missing or not a boolean, fetch the release metadata for the exact tag from `sinehypernova-0718/n8n-nodes-pinterest` using the GitHub MCP `get_release_by_tag` and use the release object's `prerelease` value. Never infer it from the version string or an AI-generated field.
 
 Do not invent functionality, operation counts, scopes, dates, or merged PRs. If source material is insufficient, stop without opening a PR and report the missing information.
 
 ## Deterministic insertion and checks
 
-1. Write the object as JSON to `/tmp/gh-aw/agent/pinterest-release-entry.json`.
+1. Write the object (including the authoritative `prerelease` boolean) as JSON to `/tmp/gh-aw/agent/pinterest-release-entry.json`.
 2. Run `node scripts/insert-pinterest-release.mjs /tmp/gh-aw/agent/pinterest-release-entry.json`.
-3. The script is authoritative. If it rejects the entry, do not bypass it or edit `data/releases.ts` manually.
+3. The script is authoritative. It rejects any entry whose `status` does not match the authoritative `prerelease` boolean and any entry missing valid boolean metadata. If it rejects the entry, do not bypass it or edit `data/releases.ts` manually.
 4. Inspect the diff. Only `data/releases.ts` may change during the run.
 5. Validate the changed files deterministically before opening a PR: if any file other than `data/releases.ts` is modified, stop the workflow and do not create a PR.
 6. Run `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run type-check`, and `pnpm run build`.

@@ -54,147 +54,147 @@ const validBase = {
 };
 
 describe("insert-pinterest-release", () => {
-  describe("status validation", () => {
-    it("accepts a stable published release", () => {
+  function stableEntry(overrides: Record<string, unknown> = {}) {
+    return {
+      ...validBase,
+      version: "1.0.0",
+      date: "2026-12-01",
+      status: "published",
+      prerelease: false,
+      githubReleaseUrl:
+        "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
+      npmUrl:
+        "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
+      ...overrides,
+    };
+  }
+
+  function suffixedEntry(overrides: Record<string, unknown> = {}) {
+    return {
+      ...validBase,
+      version: "1.2.3-rc.1",
+      date: "2026-12-02",
+      status: "prerelease",
+      prerelease: true,
+      githubReleaseUrl:
+        "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
+      npmUrl:
+        "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3-rc.1",
+      ...overrides,
+    };
+  }
+
+  describe("status validation against authoritative prerelease metadata", () => {
+    it("accepts a stable version with prerelease=false and status published", () => {
       const sandbox = makeSandbox();
-      const entry = {
-        ...validBase,
-        version: "1.0.0",
-        date: "2026-12-01",
-        status: "published",
-        githubReleaseUrl:
-          "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
-        npmUrl:
-          "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
-      };
-      const result = run(sandbox, entry);
+      const result = run(sandbox, stableEntry());
       expect(result.ok).toBe(true);
       expect(result.stderr).toBe("");
       const text = releaseText(sandbox);
-      // the inserted record uses JSON.stringify quoting ("version": ...)
       expect(text).toContain('"version": "1.0.0"');
       expect(text).toContain('"status": "published"');
-      // existing entries are preserved (hand-written, unquoted keys)
-      for (const v of BASELINE_VERSIONS) {
-        expect(text).toContain(`version: "${v}"`);
-      }
       expect(countVersions(text)).toBe(BASELINE_VERSIONS.length + 1);
     });
 
-    it("accepts a prerelease such as 1.2.3-rc.1", () => {
+    it("rejects a stable version with prerelease=false and status prerelease", () => {
       const sandbox = makeSandbox();
-      const entry = {
-        ...validBase,
-        version: "1.2.3-rc.1",
-        date: "2026-12-02",
-        status: "prerelease",
-        githubReleaseUrl:
-          "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
-        npmUrl:
-          "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3-rc.1",
-      };
-      const result = run(sandbox, entry);
+      const result = run(sandbox, stableEntry({ status: "prerelease" }));
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("conflicts with authoritative prerelease metadata");
+    });
+
+    it("accepts a stable version with prerelease=true and status prerelease", () => {
+      const sandbox = makeSandbox();
+      const result = run(sandbox, stableEntry({ status: "prerelease", prerelease: true }));
+      expect(result.ok).toBe(true);
+      expect(result.stderr).toBe("");
+      const text = releaseText(sandbox);
+      expect(text).toContain('"version": "1.0.0"');
+      expect(text).toContain('"status": "prerelease"');
+    });
+
+    it("rejects a stable version with prerelease=true and status published", () => {
+      const sandbox = makeSandbox();
+      const result = run(sandbox, stableEntry({ prerelease: true }));
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("conflicts with authoritative prerelease metadata");
+    });
+
+    it("follows authoritative metadata (not the suffix) for a suffixed version marked published", () => {
+      // A prerelease-suffix version whose authoritative metadata says
+      // prerelease=false must use status published.
+      const sandbox = makeSandbox();
+      const result = run(
+        sandbox,
+        suffixedEntry({ status: "published", prerelease: false }),
+      );
+      expect(result.ok).toBe(true);
+      expect(result.stderr).toBe("");
+      const text = releaseText(sandbox);
+      expect(text).toContain('"version": "1.2.3-rc.1"');
+      expect(text).toContain('"status": "published"');
+    });
+
+    it("accepts a prerelease-suffix version with prerelease=true and status prerelease", () => {
+      const sandbox = makeSandbox();
+      const result = run(sandbox, suffixedEntry());
       expect(result.ok).toBe(true);
       expect(result.stderr).toBe("");
       const text = releaseText(sandbox);
       expect(text).toContain('"version": "1.2.3-rc.1"');
       expect(text).toContain('"status": "prerelease"');
-      for (const v of BASELINE_VERSIONS) {
-        expect(text).toContain(`version: "${v}"`);
+    });
+
+    it("rejects a prerelease-suffix version with prerelease=true and status published", () => {
+      const sandbox = makeSandbox();
+      const result = run(sandbox, suffixedEntry({ status: "published" }));
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("conflicts with authoritative prerelease metadata");
+    });
+
+    it("rejects missing prerelease metadata", () => {
+      const sandbox = makeSandbox();
+      const entry = stableEntry();
+      const { prerelease: _omitted, ...withoutPrerelease } = entry;
+      const result = run(sandbox, withoutPrerelease);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toMatch(
+        /(missing required field: prerelease|prerelease metadata must be a boolean)/,
+      );
+    });
+
+    it("rejects malformed or non-boolean prerelease metadata", () => {
+      const sandbox = makeSandbox();
+      for (const prerelease of ["true", "yes", 1, null, "published", []]) {
+        const result = run(sandbox, stableEntry({ prerelease: prerelease as any }));
+        expect(result.ok).toBe(false);
+        expect(result.stderr).toContain("prerelease metadata must be a boolean");
       }
-      expect(countVersions(text)).toBe(BASELINE_VERSIONS.length + 1);
     });
 
     it("rejects unsupported release statuses", () => {
       const sandbox = makeSandbox();
       for (const status of ["yanked", "invalid", "draft", ""]) {
-        const entry = {
-          ...validBase,
-          version: "9.9.9",
-          date: "2026-12-03",
-          status,
-          githubReleaseUrl:
-            "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v9.9.9",
-          npmUrl:
-            "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/9.9.9",
-        };
-        const result = run(sandbox, entry);
+        const result = run(sandbox, stableEntry({ status }));
         expect(result.ok).toBe(false);
         expect(result.stderr).toContain("unsupported release status");
       }
     });
 
-    it("rejects a prerelease version with status published", () => {
-      const sandbox = makeSandbox();
-      const entry = {
-        ...validBase,
-        version: "1.2.3-rc.1",
-        date: "2026-12-02",
-        status: "published",
-        githubReleaseUrl:
-          "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
-        npmUrl:
-          "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3-rc.1",
-      };
-      const result = run(sandbox, entry);
-      expect(result.ok).toBe(false);
-      expect(result.stderr).toContain("must use status: prerelease");
-    });
-
-    it("accepts a metadata-marked prerelease with a stable tag", () => {
-      const sandbox = makeSandbox();
-      const entry = {
-        ...validBase,
-        version: "1.2.3",
-        date: "2026-12-02",
-        status: "prerelease",
-        githubReleaseUrl:
-          "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3",
-        npmUrl:
-          "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3",
-      };
-      const result = run(sandbox, entry);
-      expect(result.ok).toBe(true);
-      expect(result.stderr).toBe("");
-      const text = releaseText(sandbox);
-      expect(text).toContain('"version": "1.2.3"');
-      expect(text).toContain('"status": "prerelease"');
-    });
-
     it("rejects a replay of an already inserted version", () => {
       const sandbox = makeSandbox();
-      const entry = {
-        ...validBase,
-        version: "1.0.0",
-        date: "2026-12-01",
-        status: "published",
-        githubReleaseUrl:
-          "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
-        npmUrl:
-          "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
-      };
-      const first = run(sandbox, entry);
+      const first = run(sandbox, stableEntry());
       expect(first.ok).toBe(true);
       // The stored entry is JSON-formatted ("version": "1.0.0"); a replay must
       // detect that duplicate even though the key is quoted.
-      const second = run(sandbox, entry);
+      const second = run(sandbox, stableEntry());
       expect(second.ok).toBe(false);
       expect(second.stderr).toContain("already exists");
     });
 
     it("inserts without corrupting the existing release array", () => {
       const sandbox = makeSandbox();
-      const entry = {
-        ...validBase,
-        version: "1.0.0",
-        date: "2026-12-01",
-        status: "published",
-        githubReleaseUrl:
-          "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
-        npmUrl:
-          "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
-      };
-      const result = run(sandbox, entry);
+      const result = run(sandbox, stableEntry());
       expect(result.ok).toBe(true);
       const text = releaseText(sandbox);
       // every baseline entry survives unchanged
