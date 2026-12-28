@@ -8,6 +8,7 @@ const SCRIPT = path.resolve(
   __dirname,
   "../scripts/validate-release-patch.mjs",
 );
+const RELEASES_FILE = path.resolve(__dirname, "../data/releases.ts");
 
 function makeSandbox() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "pinterest-patch-test-"));
@@ -75,47 +76,80 @@ function runMissingPatch(sandbox: string, event: object) {
   }
 }
 
-// A patch that inserts a JSON-formatted release entry into data/releases.ts.
-function insertionPatch(entry: Record<string, string>) {
+// Builds a pure-insertion unified diff against the real data/releases.ts,
+// matching the exact output format of scripts/insert-pinterest-release.mjs.
+function insertionPatch(entry: Record<string, unknown>) {
+  const formattedLines = (
+    JSON.stringify(entry, null, 2)
+      .split("\n")
+      .map((line) => "  " + line)
+      .join("\n") + ","
+  ).split("\n");
+
+  const newCount = 6 + formattedLines.length;
   const lines = [
     "diff --git a/data/releases.ts b/data/releases.ts",
     "--- a/data/releases.ts",
     "+++ b/data/releases.ts",
-    "@@ -4,6 +4,22 @@",
+    `@@ -2,6 +2,${newCount} @@`,
+    ' import { validateReleases } from "@/lib/release-schema";',
+    " ",
+    " export const releases: Release[] = [",
+    ...formattedLines.map((l) => "+" + l),
+    "   {",
+    '     version: "0.2.0",',
+    '     date: "2026-11-16",',
   ];
-  for (const [key, value] of Object.entries(entry)) {
-    lines.push('+    "' + key + '": "' + value + '",');
-  }
-  // a removed line and an unchanged context line for realism
-  lines.push("-  {");
-  lines.push("   {");
-  return lines.join("\n");
+  return lines.join("\n") + "\n";
 }
 
-function stableEntryPatch(overrides: Record<string, string> = {}) {
-  return insertionPatch({
+function stableEntry(overrides: Record<string, unknown> = {}) {
+  return {
     version: "1.0.0",
     date: "2026-12-01",
-    status: "published",
+    title: "Stable Release",
+    summary: "Adds stable release support for Pinterest nodes.",
+    type: "feature",
+    highlights: [
+      "Adds stable release functionality.",
+      "Improves reliability.",
+    ],
     githubReleaseUrl:
       "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
     npmUrl:
       "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
+    tags: ["release", "stability"],
+    status: "published",
     ...overrides,
-  });
+  };
 }
 
-function suffixedEntryPatch(overrides: Record<string, string> = {}) {
-  return insertionPatch({
+function stableEntryPatch(overrides: Record<string, unknown> = {}) {
+  return insertionPatch(stableEntry(overrides));
+}
+
+function suffixedEntry(overrides: Record<string, unknown> = {}) {
+  return {
     version: "1.2.3-rc.1",
     date: "2026-12-02",
-    status: "prerelease",
+    title: "Release Candidate",
+    summary: "Adds release candidate features for testing.",
+    type: "feature",
+    highlights: [
+      "Adds release candidate updates.",
+    ],
     githubReleaseUrl:
       "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
     npmUrl:
       "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.2.3-rc.1",
+    tags: ["prerelease"],
+    status: "prerelease",
     ...overrides,
-  });
+  };
+}
+
+function suffixedEntryPatch(overrides: Record<string, unknown> = {}) {
+  return insertionPatch(suffixedEntry(overrides));
 }
 
 describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
@@ -152,6 +186,13 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
       suffixedEvent({ prerelease: false }),
       suffixedEntryPatch({ status: "published" }),
     );
+    expect(result.ok).toBe(true);
+  });
+
+  it("accepts a valid patch with a trailing no-newline diff marker", () => {
+    const sandbox = makeSandbox();
+    const patch = stableEntryPatch() + "\\ No newline at end of file\n";
+    const result = run(sandbox, makeEvent(), patch);
     expect(result.ok).toBe(true);
   });
 
@@ -229,7 +270,7 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
     const sandbox = makeSandbox();
     const patch =
       stableEntryPatch() +
-      "\ndiff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1 +1 @@\n-old\n+new";
+      "diff --git a/package.json b/package.json\n--- a/package.json\n+++ b/package.json\n@@ -1 +1 @@\n-old\n+new\n";
     const result = run(sandbox, makeEvent(), patch);
     expect(result.ok).toBe(false);
     expect(result.stderr).toContain(
@@ -241,7 +282,7 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
     const sandbox = makeSandbox();
     const patch =
       stableEntryPatch() +
-      "\ndiff --git a/secret.bin b/secret.bin\nindex 1111111..2222222 100644\nBinary files a/secret.bin and b/secret.bin differ";
+      "diff --git a/secret.bin b/secret.bin\nindex 1111111..2222222 100644\nBinary files a/secret.bin and b/secret.bin differ\n";
     const result = run(sandbox, makeEvent(), patch);
     expect(result.ok).toBe(false);
     expect(result.stderr).toContain("secret.bin");
@@ -260,9 +301,9 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
       "diff --git a/data/releases.ts b/data/releases.ts",
       "--- a/data/releases.ts",
       "+++ b/data/releases.ts",
-      "@@ -1 +1 @@",
-      "-old",
-      "+new",
+      "@@ -1,1 +1,2 @@",
+      ' import type { Release } from "@/lib/release-schema";',
+      "+// no release entry",
     ].join("\n");
     const result = run(sandbox, makeEvent(), patch);
     expect(result.ok).toBe(false);
@@ -326,6 +367,167 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
     expect(result.stderr).toContain(
       "release_url does not match the expected node release URL",
     );
+  });
+
+  describe("destructive modification & integrity regression tests", () => {
+    it("rejects a patch deleting an existing release record", () => {
+      const sandbox = makeSandbox();
+      const lines = fs.readFileSync(RELEASES_FILE, "utf8").split(/\r?\n/);
+      // Delete the 0.2.0 entry (lines 5..21, 1-indexed)
+      const deletedLines = lines.slice(4, 21);
+      const patch = [
+        "diff --git a/data/releases.ts b/data/releases.ts",
+        "--- a/data/releases.ts",
+        "+++ b/data/releases.ts",
+        `@@ -4,${deletedLines.length + 2} +4,2 @@`,
+        " export const releases: Release[] = [",
+        ...deletedLines.map((l) => "-" + l),
+        "   {",
+      ].join("\n");
+      const result = run(sandbox, makeEvent(), patch);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("deletes or modifies existing content");
+    });
+
+    it("rejects a patch deleting an existing line while adding a valid new release", () => {
+      const sandbox = makeSandbox();
+      const formattedLines = (
+        JSON.stringify(stableEntry(), null, 2)
+          .split("\n")
+          .map((line) => "  " + line)
+          .join("\n") + ","
+      ).split("\n");
+      const patch = [
+        "diff --git a/data/releases.ts b/data/releases.ts",
+        "--- a/data/releases.ts",
+        "+++ b/data/releases.ts",
+        `@@ -2,6 +2,${5 + formattedLines.length} @@`,
+        ' import { validateReleases } from "@/lib/release-schema";',
+        " ",
+        " export const releases: Release[] = [",
+        ...formattedLines.map((l) => "+" + l),
+        "-  {",
+        '     version: "0.2.0",',
+        '     date: "2026-11-16",',
+      ].join("\n");
+      const result = run(sandbox, makeEvent(), patch);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("deletes or modifies existing content");
+    });
+
+    it("rejects a patch modifying an existing release record", () => {
+      const sandbox = makeSandbox();
+      const formattedLines = (
+        JSON.stringify(stableEntry(), null, 2)
+          .split("\n")
+          .map((line) => "  " + line)
+          .join("\n") + ","
+      ).split("\n");
+      const patch = [
+        "diff --git a/data/releases.ts b/data/releases.ts",
+        "--- a/data/releases.ts",
+        "+++ b/data/releases.ts",
+        `@@ -2,7 +2,${7 + formattedLines.length} @@`,
+        ' import { validateReleases } from "@/lib/release-schema";',
+        " ",
+        " export const releases: Release[] = [",
+        ...formattedLines.map((l) => "+" + l),
+        "   {",
+        '     version: "0.2.0",',
+        '     date: "2026-11-16",',
+        '-    title: "User Account & Entity History",',
+        '+    title: "Tampered Title",',
+      ].join("\n");
+      const result = run(sandbox, makeEvent(), patch);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("deletes or modifies existing content");
+    });
+
+    it("rejects a patch inserting two release entries", () => {
+      const sandbox = makeSandbox();
+      const first = (
+        JSON.stringify(stableEntry(), null, 2)
+          .split("\n")
+          .map((line) => "  " + line)
+          .join("\n") + ","
+      ).split("\n");
+      const second = (
+        JSON.stringify(
+          stableEntry({ version: "1.0.1", title: "Extra Entry" }),
+          null,
+          2,
+        )
+          .split("\n")
+          .map((line) => "  " + line)
+          .join("\n") + ","
+      ).split("\n");
+      const added = [...first, ...second];
+      const patch = [
+        "diff --git a/data/releases.ts b/data/releases.ts",
+        "--- a/data/releases.ts",
+        "+++ b/data/releases.ts",
+        `@@ -2,6 +2,${6 + added.length} @@`,
+        ' import { validateReleases } from "@/lib/release-schema";',
+        " ",
+        " export const releases: Release[] = [",
+        ...added.map((l) => "+" + l),
+        "   {",
+        '     version: "0.2.0",',
+        '     date: "2026-11-16",',
+      ].join("\n");
+      const result = run(sandbox, makeEvent(), patch);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("multiple release version entries");
+    });
+
+    it("rejects a patch duplicating required metadata fields", () => {
+      const sandbox = makeSandbox();
+      const formattedLines = (
+        JSON.stringify(stableEntry(), null, 2)
+          .split("\n")
+          .map((line) => "  " + line)
+          .join("\n") + ","
+      ).split("\n");
+      // Inject a duplicate status line inside the object
+      formattedLines.splice(2, 0, '    "status": "published",');
+      const patch = [
+        "diff --git a/data/releases.ts b/data/releases.ts",
+        "--- a/data/releases.ts",
+        "+++ b/data/releases.ts",
+        `@@ -2,6 +2,${6 + formattedLines.length} @@`,
+        ' import { validateReleases } from "@/lib/release-schema";',
+        " ",
+        " export const releases: Release[] = [",
+        ...formattedLines.map((l) => "+" + l),
+        "   {",
+        '     version: "0.2.0",',
+        '     date: "2026-11-16",',
+      ].join("\n");
+      const result = run(sandbox, makeEvent(), patch);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("duplicate release status entries");
+    });
+
+    it("rejects a patch with valid trusted metadata but destructive changes elsewhere in the file", () => {
+      const sandbox = makeSandbox();
+      const validHunk = stableEntryPatch().trimEnd();
+      const patch =
+        validHunk +
+        "\n" +
+        [
+          "@@ -76,4 +76,3 @@",
+          '     tags: ["foundation", "pins", "boards"],',
+          '     status: "published",',
+          "   },",
+          "-];",
+          "-",
+          "-validateReleases(releases);",
+          "+];",
+        ].join("\n");
+      const result = run(sandbox, makeEvent(), patch);
+      expect(result.ok).toBe(false);
+      expect(result.stderr).toContain("deletes or modifies existing content");
+    });
   });
 
   describe("artifact-directory mode (as used by the workflow step)", () => {
