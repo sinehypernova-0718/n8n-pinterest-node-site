@@ -1,13 +1,34 @@
 import type { Metadata } from "next";
-import { Inter, Inter_Tight, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { Navigation } from "@/components/navigation/Navigation";
 import { Footer } from "@/components/footer/Footer";
 import { project } from "@/lib/metadata";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
-const interTight = Inter_Tight({ subsets: ["latin"], variable: "--font-display", display: "swap", weight: ["300","400","500","600","700"] });
-const jetbrains = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
+const inter = localFont({
+  src: "./fonts/inter-latin-wght-normal.woff2",
+  weight: "100 900",
+  style: "normal",
+  variable: "--font-sans",
+  display: "swap",
+  fallback: ["ui-sans-serif", "system-ui", "sans-serif"],
+});
+const interTight = localFont({
+  src: "./fonts/inter-tight-latin-wght-normal.woff2",
+  weight: "300 700",
+  style: "normal",
+  variable: "--font-display",
+  display: "swap",
+  fallback: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
+});
+const jetbrains = localFont({
+  src: "./fonts/jetbrains-mono-latin-wght-normal.woff2",
+  weight: "100 800",
+  style: "normal",
+  variable: "--font-mono",
+  display: "swap",
+  fallback: ["ui-monospace", "SF Mono", "Menlo", "monospace"],
+});
 
 export const metadata: Metadata = {
   metadataBase: project.siteUrl ? new URL(project.siteUrl) : undefined,
