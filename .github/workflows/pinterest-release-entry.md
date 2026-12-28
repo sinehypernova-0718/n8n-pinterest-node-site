@@ -6,6 +6,7 @@ on:
     types:
       - pinterest_release_published
 engine: copilot
+model: claude-haiku-5.5
 permissions:
   contents: read
 max-ai-credits: 50
