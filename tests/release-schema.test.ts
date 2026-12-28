@@ -24,6 +24,7 @@ describe("release-schema", () => {
     it("rejects unsupported release type", () => { expect(() => validateRelease({ ...validRelease, type: "invalid" as any })).toThrow(/Unsupported release type/i); });
     it("rejects empty highlights", () => { expect(() => validateRelease({ ...validRelease, highlights: [] })).toThrow(/at least one highlight/i); });
     it("rejects unsupported status", () => { expect(() => validateRelease({ ...validRelease, status: "invalid" as any })).toThrow(/Unsupported status/i); });
+    it("accepts prerelease status", () => { expect(() => validateRelease({ ...validRelease, status: "prerelease" })).not.toThrow(); });
   });
 
   describe("validateReleases", () => {
