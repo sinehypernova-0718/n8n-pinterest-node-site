@@ -28,6 +28,7 @@ engine:
   env:
     OPENAI_BASE_URL: https://openrouter.ai/api/v1
     OPENAI_API_KEY: ${{ secrets.LLM_API_KEY }}
+    CODEX_API_KEY: ${{ secrets.LLM_API_KEY }}
 model: openrouter/openrouter/free
 network:
   allowed:
@@ -53,6 +54,7 @@ safe-outputs:
       env:
         OPENAI_BASE_URL: https://openrouter.ai/api/v1
         OPENAI_API_KEY: ${{ secrets.LLM_API_KEY }}
+        CODEX_API_KEY: ${{ secrets.LLM_API_KEY }}
   steps:
     - name: Validate generated release changes against the trusted dispatch event
       if: contains(needs.agent.outputs.output_types, 'create_pull_request')
