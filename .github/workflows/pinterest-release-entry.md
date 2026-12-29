@@ -37,7 +37,22 @@ network:
 
 permissions:
   contents: read
-max-ai-credits: 50
+max-ai-credits: 70
+tools:
+  github: false
+  edit: true
+  bash:
+    - "*"
+steps:
+  - name: Stage trusted dispatch event JSON for agent
+    run: |
+      mkdir -p /tmp/gh-aw/agent
+      if [ -z "${GITHUB_EVENT_PATH:-}" ] || [ ! -r "${GITHUB_EVENT_PATH}" ]; then
+        echo "Missing readable GITHUB_EVENT_PATH" >&2
+        exit 1
+      fi
+      cp "${GITHUB_EVENT_PATH}" /tmp/gh-aw/agent/dispatch-event.json
+      chmod 0644 /tmp/gh-aw/agent/dispatch-event.json
 safe-outputs:
   create-pull-request:
     max: 1
@@ -67,7 +82,7 @@ You maintain `sinehypernova-0718/n8n-pinterest-node-site`. A dispatch event is s
 
 ## Validate the event
 
-Read the event JSON from `GITHUB_EVENT_PATH`. Require:
+Read the staged event JSON once from `/tmp/gh-aw/agent/dispatch-event.json`. Do not search the filesystem, `/tmp/gh-aw/`, or `.github/workflows/` for event files. Require:
 
 - `action` equals `pinterest_release_published`.
 - `client_payload.source_repository` equals `sinehypernova-0718/n8n-nodes-pinterest`.
@@ -82,7 +97,7 @@ The insertion script reads the trusted event JSON directly and verifies the gene
 
 ## Generate one release record
 
-Inspect `data/releases.ts`, `lib/release-schema.ts`, `tests/release-schema.test.ts`, and `package.json`.
+Inspect `lib/release-schema.ts` and the first 40 lines of `data/releases.ts` (`head -n 40 data/releases.ts`) once to match the existing entry style. Do not read `tests/`, `.github/workflows/`, or `scripts/` unless a check fails.
 
 Generate exactly one JSON object with:
 
@@ -102,11 +117,11 @@ Do not invent functionality, operation counts, scopes, dates, or merged PRs. If 
 ## Deterministic insertion and checks
 
 1. Write the object as JSON to `/tmp/gh-aw/agent/pinterest-release-entry.json`.
-2. Run `node scripts/insert-pinterest-release.mjs /tmp/gh-aw/agent/pinterest-release-entry.json "$GITHUB_EVENT_PATH"`.
+2. Run `node scripts/insert-pinterest-release.mjs /tmp/gh-aw/agent/pinterest-release-entry.json /tmp/gh-aw/agent/dispatch-event.json`.
 3. The script is authoritative. It independently reads the trusted dispatch event and rejects any entry whose `status` conflicts with the payload's `prerelease` boolean, any entry with missing or non-boolean prerelease metadata, and any entry whose `version`, `date`, or `githubReleaseUrl` conflicts with the event. If it rejects the entry, do not bypass it or edit `data/releases.ts` manually.
 4. Inspect the diff. Only `data/releases.ts` may change during the run.
 5. The workflow's safe-outputs job independently validates the generated patch against the trusted dispatch event before creating any pull request. Only `data/releases.ts` may change, and the inserted `version`, `date`, `githubReleaseUrl`, `npmUrl`, and `status` must match the event payload, with `status` derived from the payload's `prerelease` boolean. If that validation fails, no pull request is created — do not attempt to work around it.
-6. Run `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run type-check`, and `pnpm run build`.
+6. Run `pnpm install --frozen-lockfile --silent && pnpm test && pnpm run type-check && pnpm run build` in a single command (keep output concise).
 7. If any command fails, do not open a PR. Report the failing command and error.
 
 ## Pull request
