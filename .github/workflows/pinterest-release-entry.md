@@ -5,8 +5,35 @@ on:
   repository_dispatch:
     types:
       - pinterest_release_published
-engine: copilot
-model: auto
+
+# ---------------------------------------------------------------------------
+# Centralized AI Provider Configuration
+# ---------------------------------------------------------------------------
+# To switch to another compatible OpenAI-protocol provider:
+#   1. Update `engine.env.OPENAI_BASE_URL` below to the provider's API base URL.
+#   2. Update `model` below to the provider's model ID.
+#   3. Update `network.allowed` below to include the provider's API hostname
+#      (GH-AW does not automatically derive the firewall allowlist from
+#      OPENAI_BASE_URL).
+#   4. Update the `LLM_API_KEY` repository secret if switching provider credentials.
+#
+# Compatibility requirements: the provider and gateway must support the
+# OpenAI-compatible protocol, tool calling, and the AWF inference proxy
+# requirements of the installed GH-AW/Pi version.
+# ---------------------------------------------------------------------------
+engine:
+  id: pi
+  model-provider: openai
+  model-catalog: false
+  env:
+    OPENAI_BASE_URL: https://openrouter.ai/api/v1
+    OPENAI_API_KEY: ${{ secrets.LLM_API_KEY }}
+model: openrouter/anthropic/claude-sonnet-4
+network:
+  allowed:
+    - defaults
+    - openrouter.ai
+
 permissions:
   contents: read
 max-ai-credits: 50
@@ -18,6 +45,14 @@ safe-outputs:
     reviewers:
       - sinehypernova-0718
     draft: false
+  threat-detection:
+    engine:
+      id: pi
+      model-provider: openai
+      model-catalog: false
+      env:
+        OPENAI_BASE_URL: https://openrouter.ai/api/v1
+        OPENAI_API_KEY: ${{ secrets.LLM_API_KEY }}
   steps:
     - name: Validate generated release changes against the trusted dispatch event
       if: contains(needs.agent.outputs.output_types, 'create_pull_request')
