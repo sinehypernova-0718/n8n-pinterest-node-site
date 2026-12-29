@@ -28,7 +28,7 @@ engine:
   env:
     OPENAI_BASE_URL: https://openrouter.ai/api/v1
     OPENAI_API_KEY: ${{ secrets.LLM_API_KEY }}
-model: openrouter/anthropic/claude-sonnet-4
+model: openrouter/openrouter/free
 network:
   allowed:
     - defaults
