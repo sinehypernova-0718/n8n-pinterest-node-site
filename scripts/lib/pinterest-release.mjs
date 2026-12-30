@@ -34,6 +34,22 @@ export const SUPPORTED_TYPES = [
   "security",
   "breaking",
 ];
+
+// Deterministic release classification rules (Phase B preprocessing).
+// The release type is derived from the trusted release metadata before the
+// agent runs, so the agent never deliberates about it. Rules are evaluated in
+// priority order: initial > breaking > security > feature > improvement >
+// maintenance > fallback.
+export const INITIAL_RELEASE_VERSIONS = ["0.1.0"];
+export const FEATURE_CONVENTIONAL_TYPES = ["feat"];
+export const IMPROVEMENT_CONVENTIONAL_TYPES = ["fix", "perf", "refactor"];
+export const MAINTENANCE_CONVENTIONAL_TYPES = ["chore", "ci", "docs", "build", "test", "style", "deps"];
+export const SECURITY_CONVENTIONAL_TYPES = ["security", "sec"];
+// A conventional scope that describes repository plumbing marks the change as
+// maintenance even when the type would otherwise be feat or fix (e.g. fix(ci)).
+export const MAINTENANCE_CONVENTIONAL_SCOPES = ["chore", "ci", "build", "deps", "release", "repo", "docs", "test"];
+export const FALLBACK_RELEASE_TYPE = "improvement";
+export const MAX_CLASSIFICATION_TITLES = 100;
 export const ENTRY_KEYS = [
   "version",
   "date",
@@ -191,6 +207,143 @@ function createGitHubClient(fetchImpl, token) {
   };
 }
 
+function cleanChangeTitle(raw) {
+  let text = String(raw || "").trim();
+  text = text.replace(/\s+by\s+@[A-Za-z0-9-]+\s+in\s+https?:\/\/\S+\s*$/i, "");
+  text = text.replace(/\s*\[\s*`?#\d+`?\s*\]\([^)]*\)\s*$/g, "");
+  text = text.replace(/\s*\[`?[0-9a-f]{7,40}`?\]\([^)]*\)\s*$/i, "");
+  text = text.replace(/\s+\(#\d+\)\s*$/, "");
+  return text.trim();
+}
+
+function collectBulletChangeTitles(text) {
+  const titles = [];
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const match = /^\s*[-*]\s+(.+)$/.exec(line);
+    if (!match) continue;
+    const cleaned = cleanChangeTitle(match[1]);
+    if (cleaned) titles.push(cleaned);
+  }
+  return titles;
+}
+
+const CONVENTIONAL_TITLE_RE = /^([a-zA-Z][a-zA-Z0-9-]*)(?:\(([^)]+)\))?(!)?:\s+\S/;
+
+function parseConventionalTitle(title) {
+  const match = CONVENTIONAL_TITLE_RE.exec(String(title || "").trim());
+  if (!match) return null;
+  return { type: match[1].toLowerCase(), scope: (match[2] || "").toLowerCase(), breaking: Boolean(match[3]) };
+}
+
+export function collectReleaseChangeTitles({
+  releaseNotes = "",
+  changelogSection = "",
+  relatedPullRequests = [],
+  commits = [],
+} = {}) {
+  const titles = [
+    ...collectBulletChangeTitles(releaseNotes),
+    ...collectBulletChangeTitles(changelogSection),
+  ];
+  for (const pr of Array.isArray(relatedPullRequests) ? relatedPullRequests : []) {
+    if (isPlainObject(pr) && typeof pr.title === "string" && pr.title.trim()) titles.push(cleanChangeTitle(pr.title));
+  }
+  for (const commit of Array.isArray(commits) ? commits : []) {
+    if (isPlainObject(commit) && typeof commit.title === "string" && commit.title.trim()) {
+      titles.push(cleanChangeTitle(commit.title));
+    }
+  }
+  const seen = new Set();
+  const unique = [];
+  for (const title of titles) {
+    if (!title) continue;
+    const key = title.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(title);
+    if (unique.length >= MAX_CLASSIFICATION_TITLES) break;
+  }
+  return unique;
+}
+
+// Deterministic classification from trusted release metadata and the project's
+// conventional change-title conventions:
+// - initial: the first release version (0.1.0)
+// - breaking: any conventional "!" marker or a BREAKING CHANGE notice
+// - security: security type/scope, CVE, vulnerability, or security fix reference
+// - feature: at least one conventional "feat" change (non-maintenance scope)
+// - improvement: only fix/perf/refactor changes (non-maintenance scope)
+// - maintenance: only chore/ci/docs/build/test/style/deps changes or maintenance scopes
+// - fallback: improvement when no conventional change title is present
+export function classifyReleaseType({
+  version = "",
+  releaseNotes = "",
+  changelogSection = "",
+  relatedPullRequests = [],
+  commits = [],
+} = {}) {
+  const normalizedVersion = String(version || "").trim().replace(/^v/i, "");
+  if (INITIAL_RELEASE_VERSIONS.includes(normalizedVersion)) {
+    return { type: "initial", rule: "first-release-version", signals: ["version:" + normalizedVersion] };
+  }
+  const notes = String(releaseNotes || "");
+  const changelog = String(changelogSection || "");
+  const titles = collectReleaseChangeTitles({
+    releaseNotes: notes,
+    changelogSection: changelog,
+    relatedPullRequests,
+    commits,
+  });
+  const parsed = titles
+    .map((title) => parseConventionalTitle(title))
+    .filter(Boolean);
+  const fullText = [notes, changelog, ...titles].join("\n");
+
+  const breakingSignals = new Set();
+  if (parsed.some((entry) => entry.breaking)) breakingSignals.add("conventional-breaking-marker");
+  if (/\bBREAKING[ -]CHANGE\b/i.test(fullText)) breakingSignals.add("breaking-change-notice");
+  if (breakingSignals.size > 0) {
+    return { type: "breaking", rule: "breaking-change-marker", signals: [...breakingSignals].sort() };
+  }
+
+  const securitySignals = new Set();
+  for (const { type, scope } of parsed) {
+    if (SECURITY_CONVENTIONAL_TYPES.includes(type)) securitySignals.add("type:" + type);
+    if (SECURITY_CONVENTIONAL_TYPES.includes(scope)) securitySignals.add("scope:" + scope);
+  }
+  if (/\bCVE-\d{4}-\d{4,}\b/i.test(fullText)) securitySignals.add("cve-reference");
+  if (/\bvulnerabilit(?:y|ies)\b/i.test(fullText)) securitySignals.add("vulnerability-reference");
+  if (/\bsecurity (?:fix|fixes|issue|issues|advisory|hardening|patch)\b/i.test(fullText)) {
+    securitySignals.add("security-fix-reference");
+  }
+  if (securitySignals.size > 0) {
+    return { type: "security", rule: "security-signal", signals: [...securitySignals].sort() };
+  }
+
+  const featureSignals = new Set();
+  const improvementSignals = new Set();
+  const maintenanceSignals = new Set();
+  for (const { type, scope } of parsed) {
+    if (scope && MAINTENANCE_CONVENTIONAL_SCOPES.includes(scope)) {
+      maintenanceSignals.add("scope:" + scope);
+      continue;
+    }
+    if (FEATURE_CONVENTIONAL_TYPES.includes(type)) featureSignals.add("type:" + type);
+    else if (IMPROVEMENT_CONVENTIONAL_TYPES.includes(type)) improvementSignals.add("type:" + type);
+    else if (MAINTENANCE_CONVENTIONAL_TYPES.includes(type)) maintenanceSignals.add("type:" + type);
+  }
+  if (featureSignals.size > 0) {
+    return { type: "feature", rule: "conventional-feature", signals: [...featureSignals].sort() };
+  }
+  if (improvementSignals.size > 0) {
+    return { type: "improvement", rule: "conventional-improvement", signals: [...improvementSignals].sort() };
+  }
+  if (maintenanceSignals.size > 0) {
+    return { type: "maintenance", rule: "conventional-maintenance", signals: [...maintenanceSignals].sort() };
+  }
+  return { type: FALLBACK_RELEASE_TYPE, rule: "fallback-no-conventional-signal", signals: [] };
+}
+
 function buildNormalizedSource({
   context,
   releaseNotes,
@@ -204,8 +357,18 @@ function buildNormalizedSource({
   if (!notes.text.trim() && !changelog.text.trim()) {
     fail("insufficient source material: release notes and changelog section are both empty");
   }
+  const boundedPullRequests = relatedPullRequests.slice(0, MAX_PRS);
+  const boundedCommits = commits.slice(0, MAX_COMMITS);
+  const classification = classifyReleaseType({
+    version: context.version,
+    releaseNotes: notes.text,
+    changelogSection: changelog.text,
+    relatedPullRequests: boundedPullRequests,
+    commits: boundedCommits,
+  });
   const doc = {
     schema: SOURCE_SCHEMA,
+    classification,
     trusted: {
       version: context.version,
       tag: context.tag,
@@ -219,8 +382,8 @@ function buildNormalizedSource({
     },
     releaseNotes: notes.text,
     changelogSection: changelog.text,
-    relatedPullRequests: relatedPullRequests.slice(0, MAX_PRS),
-    commits: commits.slice(0, MAX_COMMITS),
+    relatedPullRequests: boundedPullRequests,
+    commits: boundedCommits,
     missingSources,
     truncated: { releaseNotes: notes.truncated, changelogSection: changelog.truncated },
   };
@@ -375,6 +538,20 @@ export function validateNormalizedSource(doc, context) {
     fail("invalid release source artifact: no release notes or changelog section");
   if (!Array.isArray(doc.relatedPullRequests) || !Array.isArray(doc.commits))
     fail("invalid release source artifact: related pull requests and commits must be arrays");
+  const classification = doc.classification;
+  if (!isPlainObject(classification) || !SUPPORTED_TYPES.includes(classification.type))
+    fail("invalid release source artifact: missing or invalid deterministic classification");
+  const recomputed = classifyReleaseType({
+    version: trusted.version,
+    releaseNotes: doc.releaseNotes,
+    changelogSection: doc.changelogSection,
+    relatedPullRequests: doc.relatedPullRequests,
+    commits: doc.commits,
+  });
+  if (classification.type !== recomputed.type)
+    fail(
+      `invalid release source artifact: classification "${classification.type}" does not match the deterministic classification "${recomputed.type}"`,
+    );
   return doc;
 }
 
@@ -399,6 +576,7 @@ function ensureSingleLine(value) {
 export function validateReleaseEntry(rawEntry, context, {
   sourceText = "",
   relatedPullRequestNumbers = [],
+  expectedType = "",
 } = {}) {
   if (!isPlainObject(rawEntry)) fail("expected one JSON object for the release entry");
   const keys = Object.keys(rawEntry);
@@ -425,6 +603,8 @@ export function validateReleaseEntry(rawEntry, context, {
     fail(`status mismatch: entry ${entry.status} conflicts with trusted prerelease ${context.prerelease}`);
   if (typeof entry.type !== "string" || !SUPPORTED_TYPES.includes(entry.type))
     fail("unsupported release type: " + JSON.stringify(entry.type));
+  if (expectedType && entry.type !== expectedType)
+    fail(`type mismatch: entry ${JSON.stringify(entry.type)} does not equal the deterministic classification ${JSON.stringify(expectedType)}`);
 
   if (typeof entry.title !== "string" || !ensureSingleLine(entry.title) || !entry.title.trim())
     fail("title must be a non-empty single-line string");

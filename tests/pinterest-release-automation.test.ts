@@ -113,7 +113,7 @@ function makeSourceDoc(event: any) {
   const payload = event.client_payload;
   const tag = payload.tag_name as string;
   const version = tag.slice(1);
-  return {
+  const doc: any = {
     schema: lib.SOURCE_SCHEMA,
     trusted: {
       version,
@@ -128,11 +128,19 @@ function makeSourceDoc(event: any) {
     },
     releaseNotes: payload.release_body,
     changelogSection: payload.changelog_section,
-    relatedPullRequests: [{ number: 12, title: "Widget one", url: "https://github.com/example/pull/12" }],
+    relatedPullRequests: [{ number: 12, title: "feat: add widget operation", url: "https://github.com/example/pull/12" }],
     commits: [],
     missingSources: [],
     truncated: { releaseNotes: false, changelogSection: false },
   };
+  doc.classification = lib.classifyReleaseType({
+    version: doc.trusted.version,
+    releaseNotes: doc.releaseNotes,
+    changelogSection: doc.changelogSection,
+    relatedPullRequests: doc.relatedPullRequests,
+    commits: doc.commits,
+  });
+  return doc;
 }
 
 // Mirrors the compiled safe-output job layout: agent_output.json and
@@ -193,6 +201,140 @@ describe("event validation", () => {
   });
   it("rejects an invalid publication date", () => {
     expect(() => context(EMPTY_RELEASES, makeEvent({}, { published_at: "2026-13-40T10:00:00Z" }))).toThrow(/valid date/i);
+  });
+});
+
+describe("deterministic release classification", () => {
+  it("classifies a release with a conventional feat change as feature", () => {
+    const result = lib.classifyReleaseType({
+      version: "0.5.0",
+      releaseNotes:
+        "## What's Changed\n" +
+        "* feat(ad-groups): add Ad Groups resource by @sinehypernova-0718 in https://github.com/x/y/pull/31\n" +
+        "* fix(ci): guard npm >= 11.5.1 for OIDC trusted publishing by @sinehypernova-0718 in https://github.com/x/y/pull/29\n" +
+        "* ci: dispatch published releases to website automation by @sinehypernova-0718 in https://github.com/x/y/pull/30",
+      changelogSection: "",
+    });
+    expect(result).toEqual({ type: "feature", rule: "conventional-feature", signals: ["type:feat"] });
+  });
+  it("classifies a release with only fix, perf, or refactor changes as improvement", () => {
+    expect(
+      lib.classifyReleaseType({
+        version: "0.5.1",
+        releaseNotes:
+          "* fix(ads): address resource review findings by @u in https://github.com/x/y/pull/34\n" +
+          "* perf: speed up board lookups by @u in https://github.com/x/y/pull/35",
+      }).type,
+    ).toBe("improvement");
+    expect(
+      lib.classifyReleaseType({
+        version: "0.5.1",
+        changelogSection: "- refactor: split request builders [`#9`](https://github.com/x/y/pull/9)",
+      }).type,
+    ).toBe("improvement");
+  });
+  it("classifies a release with only maintenance changes as maintenance", () => {
+    expect(
+      lib.classifyReleaseType({
+        version: "0.5.2",
+        releaseNotes:
+          "* ci: dispatch published releases to website automation by @u in https://github.com/x/y/pull/30\n" +
+          "* docs: update README by @u in https://github.com/x/y/pull/36",
+      }).type,
+    ).toBe("maintenance");
+    // A maintenance scope overrides feat/fix types such as fix(ci).
+    expect(
+      lib.classifyReleaseType({
+        version: "0.5.2",
+        relatedPullRequests: [{ title: "fix(ci): guard npm >= 11.5.1" }],
+      }),
+    ).toMatchObject({ type: "maintenance", signals: ["scope:ci"] });
+  });
+  it("classifies security and breaking releases ahead of feature or improvement", () => {
+    expect(
+      lib.classifyReleaseType({
+        version: "0.6.0",
+        releaseNotes: "* feat(ads): add Ads resource\n* fix(security): harden upload validation",
+      }).type,
+    ).toBe("security");
+    expect(lib.classifyReleaseType({ version: "0.6.0", releaseNotes: "Addresses CVE-2026-12345." }).type).toBe("security");
+    expect(lib.classifyReleaseType({ version: "1.0.0", releaseNotes: "* feat!: remove legacy authentication" }).type).toBe("breaking");
+    expect(
+      lib.classifyReleaseType({ version: "0.6.0", releaseNotes: "BREAKING CHANGE: renamed the board section resource" }).type,
+    ).toBe("breaking");
+  });
+  it("classifies the first release version as initial even when it adds features", () => {
+    expect(lib.classifyReleaseType({ version: "0.1.0", releaseNotes: "* feat: add Pin and Board resources" }).type).toBe("initial");
+  });
+  it("falls back to improvement when no conventional change title is present", () => {
+    expect(
+      lib.classifyReleaseType({
+        version: "0.6.0",
+        releaseNotes: "Adds a new widget operation.",
+        relatedPullRequests: [{ title: "Widget one" }],
+      }),
+    ).toEqual({ type: "improvement", rule: "fallback-no-conventional-signal", signals: [] });
+  });
+  it("extracts conventional titles from release notes, changelog, pull requests, and commits", () => {
+    expect(
+      lib.collectReleaseChangeTitles({
+        releaseNotes: "* feat(ad-groups): add Ad Groups resource by @solve in https://github.com/o/r/pull/31",
+        changelogSection:
+          "- fix: omit null fields [`#24`](https://github.com/o/r/pull/24)\n" +
+          "- docs: add guide [`e4736f8`](https://github.com/o/r/commit/e4736f8)",
+        relatedPullRequests: [{ title: "perf: faster pin listing" }],
+        commits: [{ title: "chore: release 0.5.0 (#40)" }],
+      }),
+    ).toEqual([
+      "feat(ad-groups): add Ad Groups resource",
+      "fix: omit null fields",
+      "docs: add guide",
+      "perf: faster pin listing",
+      "chore: release 0.5.0",
+    ]);
+  });
+  it("includes the deterministic classification in the prepared release source", async () => {
+    const doc = await lib.collectReleaseSource({
+      event: makeEvent(),
+      releasesSource: EMPTY_RELEASES,
+      fetchImpl: fakeFetch(sourceRoutes()),
+      token: "",
+    });
+    expect(doc.classification).toEqual({ type: "feature", rule: "conventional-feature", signals: ["type:feat"] });
+
+    const fixRoutes = sourceRoutes({
+      "/compare/v9.9.8...v9.9.9": {
+        status: 200,
+        body: { commits: [{ sha: "cccccccccccccccc", commit: { message: "fix: widget repair (#14)" } }] },
+      },
+      "/commits/cccccccccccccccc/pulls": {
+        status: 200,
+        body: [{ number: 14, title: "fix: widget repair", html_url: "https://github.com/example/pull/14" }],
+      },
+    });
+    const fixDoc = await lib.collectReleaseSource({
+      event: makeEvent(),
+      releasesSource: EMPTY_RELEASES,
+      fetchImpl: fakeFetch(fixRoutes),
+      token: "",
+    });
+    expect(fixDoc.classification.type).toBe("improvement");
+  });
+  it("validates the classification stored in the release source artifact", () => {
+    const ctx = context();
+    const doc = lib.normalizeReleaseSourceForTest({
+      context: ctx,
+      releaseNotes: "* feat: add widget",
+      changelogSection: "",
+    });
+    expect(doc.classification.type).toBe("feature");
+    expect(lib.validateNormalizedSource(JSON.parse(JSON.stringify(doc)), ctx).classification.type).toBe("feature");
+    const tampered = JSON.parse(JSON.stringify(doc));
+    tampered.classification.type = "improvement";
+    expect(() => lib.validateNormalizedSource(tampered, ctx)).toThrow(/classification/i);
+    const missing = JSON.parse(JSON.stringify(doc));
+    delete missing.classification;
+    expect(() => lib.validateNormalizedSource(missing, ctx)).toThrow(/classification/i);
   });
 });
 
@@ -280,6 +422,11 @@ describe("AI output validation", () => {
     expect(() => lib.extractEntryFromAgentOutput({ items: [] }, ctx, options)).toThrow(/exactly one submit_release_entry/i);
     expect(() => lib.extractEntryFromAgentOutput({ wrong: true }, ctx, options)).toThrow(/items array/i);
   });
+  it("rejects an entry type that conflicts with the deterministic classification", () => {
+    const typed = { ...options, expectedType: "feature" };
+    expect(lib.validateReleaseEntry(validEntry({ type: "feature" }), ctx, typed).type).toBe("feature");
+    expect(() => lib.validateReleaseEntry(validEntry({ type: "improvement" }), ctx, typed)).toThrow(/type mismatch/i);
+  });
   it("rejects an oversized description", () => {
     expect(() => lib.validateReleaseEntry(validEntry({ summary: "a".repeat(301) }), ctx, options)).toThrow(/summary exceeds/i);
     expect(() => lib.validateReleaseEntry(validEntry({ highlights: new Array(8).fill("fact") }), ctx, options)).toThrow(/highlights must contain/i);
@@ -348,6 +495,20 @@ describe("insertion and failure handling", () => {
       const result = runDeliver(root, makeEvent(), { items: [{ type: "submit_release_entry", entry: JSON.stringify(entry) }] });
       expect(result.status).toBe(0);
       expect(fs.readFileSync(path.join(root, "data/releases.ts"), "utf8")).toContain('"version": "9.9.9"');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("rejects an entry whose type conflicts with the deterministic classification", () => {
+    const root = makeGitSandbox();
+    try {
+      const before = fs.readFileSync(path.join(root, "data/releases.ts"), "utf8");
+      const result = runDeliver(root, makeEvent(), {
+        items: [{ type: "submit_release_entry", entry: JSON.stringify(validEntry({ type: "improvement" })) }],
+      });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/type mismatch/i);
+      expect(fs.readFileSync(path.join(root, "data/releases.ts"), "utf8")).toBe(before);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -468,6 +629,12 @@ describe("workflow fail-safe invariants", () => {
     ).toBe(false);
     expect(lib.isReviewerRequested({ reviewRequests: [{ login: "someone-else" }] }, "sinehypernova-0718")).toBe(false);
     expect(lib.isReviewerRequested(null, "sinehypernova-0718")).toBe(false);
+  });
+  it("uses the deterministic classification instead of agent-chosen release types", () => {
+    expect(md).toContain("exact value of `classification.type`");
+    expect(md).toContain("do not classify");
+    expect(md).not.toContain("`type`: one of");
+    expect(lock).toContain("prepare-pinterest-release-source.mjs");
   });
   it("preserves independent threat detection and uses no built-in PR handler", () => {
     expect(md).toContain("threat-detection:");

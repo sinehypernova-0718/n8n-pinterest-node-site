@@ -80,6 +80,7 @@ try {
   const entry = extractEntryFromAgentOutput(agentOutput, context, {
     sourceText,
     relatedPullRequestNumbers,
+    expectedType: sourceDoc.classification.type,
   });
 
   const preInsertStatus = git(["status", "--porcelain", "--untracked-files=no"], projectRoot)

@@ -24,7 +24,7 @@ try {
     `Prepared release source for v${source.trusted.version}: ` +
       `notes=${source.releaseNotes.length}ch changelog=${source.changelogSection.length}ch ` +
       `prs=${source.relatedPullRequests.length} commits=${source.commits.length} ` +
-      `missing=${source.missingSources.length}`,
+      `type=${source.classification.type} missing=${source.missingSources.length}`,
   );
 } catch (error) {
   console.error("Release preparation failed: " + (error?.message || String(error)));

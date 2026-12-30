@@ -152,7 +152,7 @@ A trusted `repository_dispatch` event for a published `sinehypernova-0718/n8n-no
 - `githubReleaseUrl`: exact value of `trusted.releaseUrl`
 - `npmUrl`: exact value of `trusted.npmUrl`
 - `status`: exact value of `trusted.status` (`published` or `prerelease`)
-- `type`: one of `initial`, `feature`, `improvement`, `maintenance`, `security`, `breaking`
+- `type`: exact value of `classification.type` (already resolved deterministically from the trusted release metadata; copy it verbatim and do not classify, deliberate, or choose a type)
 - `title`: concise factual title, 1-100 characters, single line
 - `summary`: one concise factual sentence, 1-300 characters, single line
 - `highlights`: array of 2-6 concise factual sentences taken from the release notes or changelog section, each 1-300 characters; combined length of title, summary, and highlights must not exceed 2000 characters
