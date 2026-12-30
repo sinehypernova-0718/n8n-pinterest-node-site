@@ -468,6 +468,47 @@ describe("AI output validation", () => {
     expect(() => lib.extractEntryFromAgentOutput({ items: [] }, ctx, options)).toThrow(/exactly one submit_release_entry/i);
     expect(() => lib.extractEntryFromAgentOutput({ wrong: true }, ctx, options)).toThrow(/items array/i);
   });
+  it("preserves trusted release URLs verbatim", () => {
+    const entry = lib.validateReleaseEntry(
+      validEntry({
+        githubReleaseUrl: "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v9.9.9",
+        npmUrl: "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/9.9.9",
+      }),
+      ctx,
+      options,
+    );
+    expect(entry.githubReleaseUrl).toBe(ctx.releaseUrl);
+    expect(entry.npmUrl).toBe(ctx.npmUrl);
+  });
+  it("rejects any reconstructed or normalized npmUrl", () => {
+    const valid = "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/9.9.9";
+    for (const npmUrl of [
+      valid + "/",
+      valid.replace("https://", "http://"),
+      valid.replace("www.npmjs.com", "npmjs.com"),
+      valid.replace("@sinehypernova-0718", "%40sinehypernova-0718"),
+      valid.replace("@sinehypernova-0718/", "@sinehypernova-0718%2F"),
+      valid.replace("/v/9.9.9", ""),
+      valid.replace("/v/9.9.9", "/v/9.9.8"),
+      valid + "?activeTab=code",
+      "(www[.]npmjs.com/redacted)",
+    ]) {
+      expect(() => lib.validateReleaseEntry(validEntry({ npmUrl }), ctx, options)).toThrow(/npmUrl mismatch/i);
+    }
+  });
+  it("rejects any reconstructed or normalized githubReleaseUrl", () => {
+    const valid = "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v9.9.9";
+    for (const githubReleaseUrl of [
+      valid + "/",
+      valid.replace("https://", "http://"),
+      valid.replace("github.com", "www.github.com"),
+      valid.replace("/v9.9.9", "/9.9.9"),
+      valid.replace("/releases/tag/", "/releases/tags/"),
+      "(github.com/redacted)",
+    ]) {
+      expect(() => lib.validateReleaseEntry(validEntry({ githubReleaseUrl }), ctx, options)).toThrow(/githubReleaseUrl mismatch/i);
+    }
+  });
   it("rejects an entry type that conflicts with the deterministic classification", () => {
     const typed = { ...options, expectedType: "feature" };
     expect(lib.validateReleaseEntry(validEntry({ type: "feature" }), ctx, typed).type).toBe("feature");
@@ -541,6 +582,38 @@ describe("insertion and failure handling", () => {
       const result = runDeliver(root, makeEvent(), { items: [{ type: "submit_release_entry", entry: JSON.stringify(entry) }] });
       expect(result.status).toBe(0);
       expect(fs.readFileSync(path.join(root, "data/releases.ts"), "utf8")).toContain('"version": "9.9.9"');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("fails closed when the agent normalizes or reconstructs a release URL", () => {
+    for (const overrides of [
+      { npmUrl: "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/9.9.9/" },
+      { npmUrl: "(www[.]npmjs.com/redacted)" },
+      { githubReleaseUrl: "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/9.9.9" },
+    ]) {
+      const root = makeGitSandbox();
+      try {
+        const before = fs.readFileSync(path.join(root, "data/releases.ts"), "utf8");
+        const result = runDeliver(root, makeEvent(), {
+          items: [{ type: "submit_release_entry", entry: JSON.stringify(validEntry(overrides)) }],
+        });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toMatch(/npmUrl mismatch|githubReleaseUrl mismatch/i);
+        expect(fs.readFileSync(path.join(root, "data/releases.ts"), "utf8")).toBe(before);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+  it("delivers the entry when both release URLs are copied verbatim from the trusted source", () => {
+    const root = makeGitSandbox();
+    try {
+      const result = runDeliver(root, makeEvent(), { items: [{ type: "submit_release_entry", entry: JSON.stringify(validEntry()) }] });
+      expect(result.status).toBe(0);
+      const after = fs.readFileSync(path.join(root, "data/releases.ts"), "utf8");
+      expect(after).toContain('"githubReleaseUrl": "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v9.9.9"');
+      expect(after).toContain('"npmUrl": "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/9.9.9"');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -681,6 +754,22 @@ describe("workflow fail-safe invariants", () => {
     expect(md).toContain("do not classify");
     expect(md).not.toContain("`type`: one of");
     expect(lock).toContain("prepare-pinterest-release-source.mjs");
+  });
+  it("allows the trusted npm URL domain in sanitized safe outputs without granting network access", () => {
+    expect(md).toMatch(/safe-outputs:[\s\S]*?allowed-domains:\s*\n\s*- www\.npmjs\.com/);
+    const allowedDomainLines = lock.split(/\r?\n/).filter((line) => line.includes("GH_AW_ALLOWED_DOMAINS:"));
+    expect(allowedDomainLines.length).toBeGreaterThan(0);
+    for (const line of allowedDomainLines) expect(line).toContain("www.npmjs.com");
+    // The sanitization allow-list entry must not add firewall egress.
+    expect(lock).not.toMatch(/GH_AW_INFO_ALLOWED_DOMAINS:.*npmjs/);
+    const awfLine = lock.split(/\r?\n/).find((line) => line.includes("allowDomains") && line.includes("archive.ubuntu.com")) || "";
+    expect(awfLine).not.toContain("npmjs");
+  });
+  it("instructs the agent to copy release URLs verbatim from the trusted source", () => {
+    expect(md).toContain("copy `trusted.releaseUrl` verbatim from the trusted release source");
+    expect(md).toContain("copy `trusted.npmUrl` verbatim from the trusted release source");
+    expect(md).toContain("copied byte for byte");
+    expect(md).toContain("no reconstruction, normalization, or rewriting");
   });
   it("preserves independent threat detection and uses no built-in PR handler", () => {
     expect(md).toContain("threat-detection:");

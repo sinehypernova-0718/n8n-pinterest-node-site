@@ -66,6 +66,12 @@ steps:
 
 safe-outputs:
   require-agent-success: true
+  # The trusted npm URL (www.npmjs.com) is part of every release entry. Without
+  # this sanitization allow-list entry, gh-aw redacts the npm URL in the agent's
+  # safe output to "(www[.]npmjs.com/redacted)". This only allows the domain in
+  # sanitized content; it does not grant the agent network or firewall access.
+  allowed-domains:
+    - www.npmjs.com
   jobs:
     submit-release-entry:
       description: "Validate one generated release entry against the trusted dispatch event, insert it into data/releases.ts, run repository checks, and open at most one reviewed pull request."
@@ -149,8 +155,8 @@ A trusted `repository_dispatch` event for a published `sinehypernova-0718/n8n-no
 
 - `version`: exact value of `trusted.version` (SemVer without leading `v`)
 - `date`: exact value of `trusted.date` (`YYYY-MM-DD`)
-- `githubReleaseUrl`: exact value of `trusted.releaseUrl`
-- `npmUrl`: exact value of `trusted.npmUrl`
+- `githubReleaseUrl`: copy `trusted.releaseUrl` verbatim from the trusted release source (character for character; no reconstruction, normalization, or rewriting)
+- `npmUrl`: copy `trusted.npmUrl` verbatim from the trusted release source (character for character; no reconstruction, normalization, or rewriting)
 - `status`: exact value of `trusted.status` (`published` or `prerelease`)
 - `type`: exact value of `classification.type` (already resolved deterministically from the trusted release metadata; copy it verbatim and do not classify, deliberate, or choose a type)
 - `title`: concise factual title, 1-100 characters, single line
@@ -162,6 +168,7 @@ A trusted `repository_dispatch` event for a published `sinehypernova-0718/n8n-no
 
 - Use only facts supported by the supplied source document.
 - Never invent functionality, operation counts, OAuth scopes, merged PRs, commit references, dates, versions, or URLs.
+- `githubReleaseUrl` and `npmUrl` must be copied byte for byte from `trusted.releaseUrl` and `trusted.npmUrl`. Never shorten, percent-encode, add or remove a `www.`, trailing slash, or path segment, or replace them with a placeholder.
 - Do not include a URL, a `#123` PR reference, or a version number in any text field unless it appears verbatim in the source document; the canonical release URL and npm URL are the only allowed URLs.
 - If the source document is insufficient to produce an accurate entry, call `report_incomplete` instead of inventing content. Do not call `submit_release_entry` in that case.
 - After the single successful `submit_release_entry` call, stop immediately. Do not retry, verify, or call more tools.
