@@ -11,8 +11,22 @@ const SCRIPT = path.resolve(
 const RELEASES_FILE = path.resolve(__dirname, "../data/releases.ts");
 
 function makeSandbox() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "pinterest-patch-test-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pinterest-patch-test-"));
+  fs.mkdirSync(path.join(root, "data"), { recursive: true });
+  fs.copyFileSync(RELEASES_FILE, path.join(root, "data/releases.ts"));
+  return root;
 }
+
+const BASELINE_LINES = fs.readFileSync(RELEASES_FILE, "utf8").split(/\r?\n/);
+const CTX = {
+  importLine: " " + BASELINE_LINES[1],
+  blank: " ",
+  exportLine: " " + BASELINE_LINES[3],
+  open: " " + BASELINE_LINES[4],
+  version: " " + BASELINE_LINES[5],
+  date: " " + BASELINE_LINES[6],
+  title: " " + BASELINE_LINES[7],
+};
 
 // The trusted repository_dispatch event, mirroring the payload the node
 // repository's dispatch workflow sends.
@@ -24,7 +38,7 @@ function makeEvent(payloadOverrides: Record<string, unknown> = {}) {
       tag_name: "v1.0.0",
       release_url:
         "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
-      published_at: "2026-12-01T10:00:00Z",
+      published_at: "2026-12-31T10:00:00Z",
       release_body: "",
       changelog_section: "",
       prerelease: false,
@@ -38,7 +52,7 @@ function suffixedEvent(payloadOverrides: Record<string, unknown> = {}) {
     tag_name: "v1.2.3-rc.1",
     release_url:
       "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
-    published_at: "2026-12-02T10:00:00Z",
+    published_at: "2026-12-30T10:00:00Z",
     prerelease: true,
     ...payloadOverrides,
   });
@@ -92,13 +106,13 @@ function insertionPatch(entry: Record<string, unknown>) {
     "--- a/data/releases.ts",
     "+++ b/data/releases.ts",
     `@@ -2,6 +2,${newCount} @@`,
-    ' import { validateReleases } from "@/lib/release-schema";',
-    " ",
-    " export const releases: Release[] = [",
+    CTX.importLine,
+    CTX.blank,
+    CTX.exportLine,
     ...formattedLines.map((l) => "+" + l),
-    "   {",
-    '     version: "0.2.0",',
-    '     date: "2026-11-16",',
+    CTX.open,
+    CTX.version,
+    CTX.date,
   ];
   return lines.join("\n") + "\n";
 }
@@ -106,7 +120,7 @@ function insertionPatch(entry: Record<string, unknown>) {
 function stableEntry(overrides: Record<string, unknown> = {}) {
   return {
     version: "1.0.0",
-    date: "2026-12-01",
+    date: "2026-12-31",
     title: "Stable Release",
     summary: "Adds stable release support for Pinterest nodes.",
     type: "feature",
@@ -131,7 +145,7 @@ function stableEntryPatch(overrides: Record<string, unknown> = {}) {
 function suffixedEntry(overrides: Record<string, unknown> = {}) {
   return {
     version: "1.2.3-rc.1",
-    date: "2026-12-02",
+    date: "2026-12-30",
     title: "Release Candidate",
     summary: "Adds release candidate features for testing.",
     type: "feature",
@@ -233,7 +247,7 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
       stableEntryPatch({ date: "2026-11-30" }),
     );
     expect(result.ok).toBe(false);
-    expect(result.stderr).toContain("published_at is 2026-12-01T10:00:00Z");
+    expect(result.stderr).toContain("published_at is 2026-12-31T10:00:00Z");
   });
 
   it("rejects a patch githubReleaseUrl that differs from the payload release_url", () => {
@@ -373,16 +387,18 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
     it("rejects a patch deleting an existing release record", () => {
       const sandbox = makeSandbox();
       const lines = fs.readFileSync(RELEASES_FILE, "utf8").split(/\r?\n/);
-      // Delete the 0.2.0 entry (lines 5..21, 1-indexed)
-      const deletedLines = lines.slice(4, 21);
+      let end = 4;
+      while (end < lines.length && !/^  \},?$/.test(lines[end])) end++;
+      end++;
+      const deletedLines = lines.slice(4, end);
       const patch = [
         "diff --git a/data/releases.ts b/data/releases.ts",
         "--- a/data/releases.ts",
         "+++ b/data/releases.ts",
         `@@ -4,${deletedLines.length + 2} +4,2 @@`,
-        " export const releases: Release[] = [",
+        CTX.exportLine,
         ...deletedLines.map((l) => "-" + l),
-        "   {",
+        " " + (lines[end] ?? "  {"),
       ].join("\n");
       const result = run(sandbox, makeEvent(), patch);
       expect(result.ok).toBe(false);
@@ -402,13 +418,13 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
         "--- a/data/releases.ts",
         "+++ b/data/releases.ts",
         `@@ -2,6 +2,${5 + formattedLines.length} @@`,
-        ' import { validateReleases } from "@/lib/release-schema";',
-        " ",
-        " export const releases: Release[] = [",
+        CTX.importLine,
+        CTX.blank,
+        CTX.exportLine,
         ...formattedLines.map((l) => "+" + l),
-        "-  {",
-        '     version: "0.2.0",',
-        '     date: "2026-11-16",',
+        "-" + BASELINE_LINES[4],
+        CTX.version,
+        CTX.date,
       ].join("\n");
       const result = run(sandbox, makeEvent(), patch);
       expect(result.ok).toBe(false);
@@ -428,14 +444,14 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
         "--- a/data/releases.ts",
         "+++ b/data/releases.ts",
         `@@ -2,7 +2,${7 + formattedLines.length} @@`,
-        ' import { validateReleases } from "@/lib/release-schema";',
-        " ",
-        " export const releases: Release[] = [",
+        CTX.importLine,
+        CTX.blank,
+        CTX.exportLine,
         ...formattedLines.map((l) => "+" + l),
-        "   {",
-        '     version: "0.2.0",',
-        '     date: "2026-11-16",',
-        '-    title: "User Account & Entity History",',
+        CTX.open,
+        CTX.version,
+        CTX.date,
+        "-" + BASELINE_LINES[7],
         '+    title: "Tampered Title",',
       ].join("\n");
       const result = run(sandbox, makeEvent(), patch);
@@ -467,13 +483,13 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
         "--- a/data/releases.ts",
         "+++ b/data/releases.ts",
         `@@ -2,6 +2,${6 + added.length} @@`,
-        ' import { validateReleases } from "@/lib/release-schema";',
-        " ",
-        " export const releases: Release[] = [",
+        CTX.importLine,
+        CTX.blank,
+        CTX.exportLine,
         ...added.map((l) => "+" + l),
-        "   {",
-        '     version: "0.2.0",',
-        '     date: "2026-11-16",',
+        CTX.open,
+        CTX.version,
+        CTX.date,
       ].join("\n");
       const result = run(sandbox, makeEvent(), patch);
       expect(result.ok).toBe(false);
@@ -495,13 +511,13 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
         "--- a/data/releases.ts",
         "+++ b/data/releases.ts",
         `@@ -2,6 +2,${6 + formattedLines.length} @@`,
-        ' import { validateReleases } from "@/lib/release-schema";',
-        " ",
-        " export const releases: Release[] = [",
+        CTX.importLine,
+        CTX.blank,
+        CTX.exportLine,
         ...formattedLines.map((l) => "+" + l),
-        "   {",
-        '     version: "0.2.0",',
-        '     date: "2026-11-16",',
+        CTX.open,
+        CTX.version,
+        CTX.date,
       ].join("\n");
       const result = run(sandbox, makeEvent(), patch);
       expect(result.ok).toBe(false);
@@ -515,7 +531,7 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
         validHunk +
         "\n" +
         [
-          "@@ -76,4 +76,3 @@",
+          `@@ -${BASELINE_LINES.indexOf('    tags: ["foundation", "pins", "boards"],') + 1},4 +${BASELINE_LINES.indexOf('    tags: ["foundation", "pins", "boards"],') + 1},3 @@`,
           '     tags: ["foundation", "pins", "boards"],',
           '     status: "published",',
           "   },",

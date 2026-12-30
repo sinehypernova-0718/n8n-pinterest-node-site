@@ -7,7 +7,11 @@ import os from "node:os";
 const SCRIPT = path.resolve(__dirname, "../scripts/insert-pinterest-release.mjs");
 const BASELINE = path.resolve(__dirname, "../data/releases.ts");
 
-const BASELINE_VERSIONS = ["0.2.0", "0.1.2", "0.1.1", "0.1.0"];
+const BASELINE_VERSIONS = [
+  ...fs
+    .readFileSync(BASELINE, "utf8")
+    .matchAll(/version\s*:\s*"([^"]+)"/g),
+].map((m) => m[1]);
 
 function makeSandbox() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "pinterest-release-test-"));
@@ -73,7 +77,7 @@ function makeEvent(payloadOverrides: Record<string, unknown> = {}) {
       tag_name: "v1.0.0",
       release_url:
         "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
-      published_at: "2026-12-01T10:00:00Z",
+      published_at: "2026-12-31T10:00:00Z",
       release_body: "",
       changelog_section: "",
       prerelease: false,
@@ -87,7 +91,7 @@ function suffixedEvent(payloadOverrides: Record<string, unknown> = {}) {
     tag_name: "v1.2.3-rc.1",
     release_url:
       "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
-    published_at: "2026-12-02T10:00:00Z",
+    published_at: "2026-12-30T10:00:00Z",
     prerelease: true,
     ...payloadOverrides,
   });
@@ -105,7 +109,7 @@ function stableEntry(overrides: Record<string, unknown> = {}) {
   return {
     ...validBase,
     version: "1.0.0",
-    date: "2026-12-01",
+    date: "2026-12-31",
     status: "published",
     githubReleaseUrl:
       "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
@@ -119,7 +123,7 @@ function suffixedEntry(overrides: Record<string, unknown> = {}) {
   return {
     ...validBase,
     version: "1.2.3-rc.1",
-    date: "2026-12-02",
+    date: "2026-12-30",
     status: "prerelease",
     githubReleaseUrl:
       "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",

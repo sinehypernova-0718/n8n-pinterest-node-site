@@ -71,16 +71,17 @@ describe("dispatch event staging without inherited GITHUB_EVENT_PATH", () => {
     }
   });
 
-  it("configures 70 AI credits and stages dispatch-event.json in workflow source and lock", () => {
+  it("uses bounded AI limits and deterministic source preparation in workflow source and lock", () => {
     const md = fs.readFileSync(WORKFLOW_MD, "utf8");
     const lock = fs.readFileSync(WORKFLOW_LOCK, "utf8");
 
-    expect(md).toContain("max-ai-credits: 70");
-    expect(md).toContain("/tmp/gh-aw/agent/dispatch-event.json");
+    expect(md).toContain("max-ai-credits: 35");
+    expect(md).toContain("max-turns: 6");
+    expect(md).toContain("prepare-pinterest-release-source.mjs");
 
-    expect(lock).toContain('GH_AW_MAX_AI_CREDITS="70"');
-    expect(lock).toContain('GH_AW_MAX_AI_CREDITS: "70"');
-    expect(lock).toContain("Stage trusted dispatch event JSON for agent");
-    expect(lock).toContain('cp "${GITHUB_EVENT_PATH}" /tmp/gh-aw/agent/dispatch-event.json');
+    expect(lock).toContain('GH_AW_MAX_AI_CREDITS="35"');
+    expect(lock).toContain('GH_AW_MAX_TURNS: "6"');
+    expect(lock).toContain("prepare-pinterest-release-source.mjs");
+    expect(lock).not.toContain("/tmp/gh-aw/agent/dispatch-event.json");
   });
 });
