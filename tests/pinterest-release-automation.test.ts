@@ -263,6 +263,52 @@ describe("deterministic release classification", () => {
       lib.classifyReleaseType({ version: "0.6.0", releaseNotes: "BREAKING CHANGE: renamed the board section resource" }).type,
     ).toBe("breaking");
   });
+  it("uses a conventional-commit BREAKING CHANGE footer as a breaking signal", async () => {
+    const routes = sourceRoutes({
+      "/compare/v9.9.8...v9.9.9": {
+        status: 200,
+        body: {
+          commits: [
+            {
+              sha: "dddddddddddddddd",
+              commit: {
+                message:
+                  "feat(api): rename the resource\n\nBREAKING CHANGE: the resource option was renamed",
+              },
+            },
+          ],
+        },
+      },
+      "/commits/dddddddddddddddd/pulls": {
+        status: 200,
+        body: [{ number: 15, title: "feat(api): rename the resource", html_url: "https://github.com/example/pull/15" }],
+      },
+    });
+    const doc = await lib.collectReleaseSource({
+      event: makeEvent(),
+      releasesSource: EMPTY_RELEASES,
+      fetchImpl: fakeFetch(routes),
+      token: "",
+    });
+    expect(doc.commits[0]).toMatchObject({ title: "feat(api): rename the resource", breaking: true });
+    expect(doc.classification).toEqual({
+      type: "breaking",
+      rule: "breaking-change-marker",
+      signals: ["commit-breaking-change-footer"],
+    });
+    expect(lib.validateNormalizedSource(JSON.parse(JSON.stringify(doc)), context()).classification.type).toBe("breaking");
+    // Direct classification without the flag stays feature (title-only fallback).
+    expect(
+      lib.classifyReleaseType({
+        version: "0.6.0",
+        releaseNotes: "* feat(api): rename the resource by @u in https://github.com/x/y/pull/15",
+      }).type,
+    ).toBe("feature");
+    // Tampering with the stored type is rejected by deterministic recomputation.
+    const tampered = JSON.parse(JSON.stringify(doc));
+    tampered.classification.type = "feature";
+    expect(() => lib.validateNormalizedSource(tampered, context())).toThrow(/classification/i);
+  });
   it("classifies the first release version as initial even when it adds features", () => {
     expect(lib.classifyReleaseType({ version: "0.1.0", releaseNotes: "* feat: add Pin and Board resources" }).type).toBe("initial");
   });

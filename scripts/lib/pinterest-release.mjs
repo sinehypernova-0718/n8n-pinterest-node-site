@@ -49,6 +49,7 @@ export const SECURITY_CONVENTIONAL_TYPES = ["security", "sec"];
 // maintenance even when the type would otherwise be feat or fix (e.g. fix(ci)).
 export const MAINTENANCE_CONVENTIONAL_SCOPES = ["chore", "ci", "build", "deps", "release", "repo", "docs", "test"];
 export const FALLBACK_RELEASE_TYPE = "improvement";
+export const BREAKING_CHANGE_RE = /\bBREAKING[ -]CHANGE\b/i;
 export const MAX_CLASSIFICATION_TITLES = 100;
 export const ENTRY_KEYS = [
   "version",
@@ -301,7 +302,12 @@ export function classifyReleaseType({
 
   const breakingSignals = new Set();
   if (parsed.some((entry) => entry.breaking)) breakingSignals.add("conventional-breaking-marker");
-  if (/\bBREAKING[ -]CHANGE\b/i.test(fullText)) breakingSignals.add("breaking-change-notice");
+  if (BREAKING_CHANGE_RE.test(fullText)) breakingSignals.add("breaking-change-notice");
+  // Commit messages are reduced to their first line in the source document, so
+  // a conventional-commit BREAKING CHANGE footer is carried as an explicit flag.
+  if ((Array.isArray(commits) ? commits : []).some((commit) => commit?.breaking === true)) {
+    breakingSignals.add("commit-breaking-change-footer");
+  }
   if (breakingSignals.size > 0) {
     return { type: "breaking", rule: "breaking-change-marker", signals: [...breakingSignals].sort() };
   }
@@ -459,10 +465,17 @@ export async function collectReleaseSource({
         `/repos/${SOURCE_REPOSITORY}/compare/${encodeURIComponent(previous.tag_name)}...${encodeURIComponent(context.tag)}`,
       );
       const rawCommits = Array.isArray(compare?.commits) ? compare.commits : [];
-      commits = rawCommits.slice(0, MAX_COMMITS).map((c) => ({
-        sha: String(c.sha || "").slice(0, 12),
-        title: truncateText(firstLine(c?.commit?.message), 200).text,
-      }));
+      commits = rawCommits.slice(0, MAX_COMMITS).map((c) => {
+        const message = String(c?.commit?.message || "");
+        const entry = {
+          sha: String(c.sha || "").slice(0, 12),
+          title: truncateText(firstLine(message), 200).text,
+        };
+        // Source documents keep only the commit title; preserve a breaking
+        // change footer signal from the full commit message for classification.
+        if (BREAKING_CHANGE_RE.test(message)) entry.breaking = true;
+        return entry;
+      });
       const seen = new Set();
       for (const c of rawCommits.slice(0, MAX_PR_LOOKUPS)) {
         if (relatedPullRequests.length >= MAX_PRS) break;
