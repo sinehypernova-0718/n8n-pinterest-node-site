@@ -10,7 +10,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   extractEntryFromAgentOutput,
+  resolveSourceDocPath,
   validateDispatchEvent,
+  validateNormalizedSource,
 } from "./lib/pinterest-release.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -18,8 +20,12 @@ const repoRoot = path.resolve(__dirname, "..");
 const projectRoot = process.cwd();
 const eventPath = process.argv[2];
 const agentOutputPath = process.argv[3] || process.env.GH_AW_AGENT_OUTPUT || "";
+const explicitSourcePath =
+  process.argv[4] || process.env.PINTEREST_RELEASE_SOURCE_PATH || "";
 if (!eventPath || !agentOutputPath) {
-  console.error("Usage: node scripts/deliver-pinterest-release.mjs <github-event.json> <agent-output.json>");
+  console.error(
+    "Usage: node scripts/deliver-pinterest-release.mjs <github-event.json> <agent-output.json> [release-source.json]",
+  );
   process.exit(2);
 }
 
@@ -48,19 +54,26 @@ try {
   const releasesSource = fs.readFileSync(path.resolve("data/releases.ts"), "utf8");
   const context = validateDispatchEvent(event, { releasesSource });
 
-  let sourceText = context.releaseBody + "\n" + context.changelogSection;
+  const sourceDocPath = resolveSourceDocPath(agentOutputPath, explicitSourcePath);
+  if (!fs.existsSync(sourceDocPath)) {
+    fail(
+      "release source artifact is missing at " +
+        sourceDocPath +
+        " (expected the declared safe-output artifact from the preparation step)",
+    );
+  }
+  let sourceDoc;
+  try {
+    sourceDoc = JSON.parse(fs.readFileSync(sourceDocPath, "utf8"));
+  } catch (error) {
+    fail("release source artifact is not valid JSON at " + sourceDocPath + ": " + (error?.message || String(error)));
+  }
+  validateNormalizedSource(sourceDoc, context);
+
+  let sourceText = context.releaseBody + "\n" + context.changelogSection + "\n" + JSON.stringify(sourceDoc);
   const relatedPullRequestNumbers = [];
-  const sourceDocPath = path.join(path.dirname(path.resolve(agentOutputPath)), "agent", "pinterest-release-source.json");
-  if (fs.existsSync(sourceDocPath)) {
-    try {
-      const doc = JSON.parse(fs.readFileSync(sourceDocPath, "utf8"));
-      sourceText += "\n" + JSON.stringify(doc);
-      for (const pr of Array.isArray(doc.relatedPullRequests) ? doc.relatedPullRequests : []) {
-        if (typeof pr?.number === "number") relatedPullRequestNumbers.push(pr.number);
-      }
-    } catch {
-      // Optional artifact; the trusted dispatch payload remains authoritative.
-    }
+  for (const pr of sourceDoc.relatedPullRequests) {
+    if (typeof pr?.number === "number") relatedPullRequestNumbers.push(pr.number);
   }
 
   const agentOutput = JSON.parse(fs.readFileSync(path.resolve(agentOutputPath), "utf8"));
@@ -68,6 +81,17 @@ try {
     sourceText,
     relatedPullRequestNumbers,
   });
+
+  const preInsertStatus = git(["status", "--porcelain", "--untracked-files=no"], projectRoot)
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean);
+  if (preInsertStatus.length > 0) {
+    fail(
+      "unexpected working tree changes before insertion (refusing to proceed): " +
+        JSON.stringify(preInsertStatus),
+    );
+  }
 
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pinterest-release-deliver-"));
   const entryPath = path.join(tmpDir, "entry.json");

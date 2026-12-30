@@ -3,12 +3,15 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { addDays, futureReleaseDate } from "./release-fixtures";
 
 const SCRIPT = path.resolve(
   __dirname,
   "../scripts/validate-release-patch.mjs",
 );
 const RELEASES_FILE = path.resolve(__dirname, "../data/releases.ts");
+const STABLE_DATE = futureReleaseDate();
+const PRERELEASE_DATE = addDays(STABLE_DATE, -1);
 
 function makeSandbox() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "pinterest-patch-test-"));
@@ -35,10 +38,10 @@ function makeEvent(payloadOverrides: Record<string, unknown> = {}) {
     action: "pinterest_release_published",
     client_payload: {
       source_repository: "sinehypernova-0718/n8n-nodes-pinterest",
-      tag_name: "v1.0.0",
+      tag_name: "v99.0.0",
       release_url:
-        "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
-      published_at: "2026-12-31T10:00:00Z",
+        "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v99.0.0",
+      published_at: `${STABLE_DATE}T10:00:00Z`,
       release_body: "",
       changelog_section: "",
       prerelease: false,
@@ -52,7 +55,7 @@ function suffixedEvent(payloadOverrides: Record<string, unknown> = {}) {
     tag_name: "v1.2.3-rc.1",
     release_url:
       "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
-    published_at: "2026-12-30T10:00:00Z",
+    published_at: `${PRERELEASE_DATE}T10:00:00Z`,
     prerelease: true,
     ...payloadOverrides,
   });
@@ -119,8 +122,8 @@ function insertionPatch(entry: Record<string, unknown>) {
 
 function stableEntry(overrides: Record<string, unknown> = {}) {
   return {
-    version: "1.0.0",
-    date: "2026-12-31",
+    version: "99.0.0",
+    date: STABLE_DATE,
     title: "Stable Release",
     summary: "Adds stable release support for Pinterest nodes.",
     type: "feature",
@@ -129,9 +132,9 @@ function stableEntry(overrides: Record<string, unknown> = {}) {
       "Improves reliability.",
     ],
     githubReleaseUrl:
-      "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
+      "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v99.0.0",
     npmUrl:
-      "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
+      "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/99.0.0",
     tags: ["release", "stability"],
     status: "published",
     ...overrides,
@@ -145,7 +148,7 @@ function stableEntryPatch(overrides: Record<string, unknown> = {}) {
 function suffixedEntry(overrides: Record<string, unknown> = {}) {
   return {
     version: "1.2.3-rc.1",
-    date: "2026-12-30",
+    date: PRERELEASE_DATE,
     title: "Release Candidate",
     summary: "Adds release candidate features for testing.",
     type: "feature",
@@ -236,7 +239,7 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
       stableEntryPatch({ version: "0.9.9" }),
     );
     expect(result.ok).toBe(false);
-    expect(result.stderr).toContain("but the dispatch event is for 1.0.0");
+    expect(result.stderr).toContain("but the dispatch event is for 99.0.0");
   });
 
   it("rejects a patch date that differs from the payload published_at", () => {
@@ -244,10 +247,10 @@ describe("validate-release-patch (trusted, non-agent-controlled check)", () => {
     const result = run(
       sandbox,
       makeEvent(),
-      stableEntryPatch({ date: "2026-11-30" }),
+      stableEntryPatch({ date: addDays(STABLE_DATE, -1) }),
     );
     expect(result.ok).toBe(false);
-    expect(result.stderr).toContain("published_at is 2026-12-31T10:00:00Z");
+    expect(result.stderr).toContain(`published_at is ${STABLE_DATE}T10:00:00Z`);
   });
 
   it("rejects a patch githubReleaseUrl that differs from the payload release_url", () => {

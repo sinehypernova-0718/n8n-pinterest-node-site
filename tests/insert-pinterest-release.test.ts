@@ -3,9 +3,12 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { addDays, futureReleaseDate } from "./release-fixtures";
 
 const SCRIPT = path.resolve(__dirname, "../scripts/insert-pinterest-release.mjs");
 const BASELINE = path.resolve(__dirname, "../data/releases.ts");
+const STABLE_DATE = futureReleaseDate();
+const PRERELEASE_DATE = addDays(STABLE_DATE, -1);
 
 const BASELINE_VERSIONS = [
   ...fs
@@ -74,10 +77,10 @@ function makeEvent(payloadOverrides: Record<string, unknown> = {}) {
     action: "pinterest_release_published",
     client_payload: {
       source_repository: "sinehypernova-0718/n8n-nodes-pinterest",
-      tag_name: "v1.0.0",
+      tag_name: "v99.0.0",
       release_url:
-        "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
-      published_at: "2026-12-31T10:00:00Z",
+        "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v99.0.0",
+      published_at: `${STABLE_DATE}T10:00:00Z`,
       release_body: "",
       changelog_section: "",
       prerelease: false,
@@ -91,7 +94,7 @@ function suffixedEvent(payloadOverrides: Record<string, unknown> = {}) {
     tag_name: "v1.2.3-rc.1",
     release_url:
       "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
-    published_at: "2026-12-30T10:00:00Z",
+    published_at: `${PRERELEASE_DATE}T10:00:00Z`,
     prerelease: true,
     ...payloadOverrides,
   });
@@ -108,13 +111,13 @@ const validBase = {
 function stableEntry(overrides: Record<string, unknown> = {}) {
   return {
     ...validBase,
-    version: "1.0.0",
-    date: "2026-12-31",
+    version: "99.0.0",
+    date: STABLE_DATE,
     status: "published",
     githubReleaseUrl:
-      "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.0.0",
+      "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v99.0.0",
     npmUrl:
-      "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/1.0.0",
+      "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/99.0.0",
     ...overrides,
   };
 }
@@ -123,7 +126,7 @@ function suffixedEntry(overrides: Record<string, unknown> = {}) {
   return {
     ...validBase,
     version: "1.2.3-rc.1",
-    date: "2026-12-30",
+    date: PRERELEASE_DATE,
     status: "prerelease",
     githubReleaseUrl:
       "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v1.2.3-rc.1",
@@ -141,7 +144,7 @@ describe("insert-pinterest-release", () => {
       expect(result.ok).toBe(true);
       expect(result.stderr).toBe("");
       const text = releaseText(sandbox);
-      expect(text).toContain('"version": "1.0.0"');
+      expect(text).toContain('"version": "99.0.0"');
       expect(text).toContain('"status": "published"');
       expect(countVersions(text)).toBe(BASELINE_VERSIONS.length + 1);
     });
@@ -165,7 +168,7 @@ describe("insert-pinterest-release", () => {
       expect(result.ok).toBe(true);
       expect(result.stderr).toBe("");
       const text = releaseText(sandbox);
-      expect(text).toContain('"version": "1.0.0"');
+      expect(text).toContain('"version": "99.0.0"');
       expect(text).toContain('"status": "prerelease"');
     });
 
@@ -288,7 +291,7 @@ describe("insert-pinterest-release", () => {
       const sandbox = makeSandbox();
       const result = run(
         sandbox,
-        stableEntry({ date: "2026-11-30" }),
+        stableEntry({ date: addDays(STABLE_DATE, -1) }),
         makeEvent(),
       );
       expect(result.ok).toBe(false);
@@ -339,7 +342,7 @@ describe("insert-pinterest-release", () => {
       const sandbox = makeSandbox();
       const first = run(sandbox, stableEntry(), makeEvent());
       expect(first.ok).toBe(true);
-      // The stored entry is JSON-formatted ("version": "1.0.0"); a replay must
+      // The stored entry is JSON-formatted ("version": "99.0.0"); a replay must
       // detect that duplicate even though the key is quoted.
       const second = run(sandbox, stableEntry(), makeEvent());
       expect(second.ok).toBe(false);

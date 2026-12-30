@@ -70,6 +70,10 @@ safe-outputs:
     submit-release-entry:
       description: "Validate one generated release entry against the trusted dispatch event, insert it into data/releases.ts, run repository checks, and open at most one reviewed pull request."
       runs-on: ubuntu-latest
+      # The preparation step writes /tmp/gh-aw/agent/pinterest-release-source.json in
+      # the agent job. gh-aw uploads this declared artifact with the agent artifact and
+      # downloads it beside agent_output.json in the safe-output job, preserving the
+      # path relative to /tmp/gh-aw: <runner.temp>/gh-aw/safe-jobs/agent/pinterest-release-source.json.
       artifacts:
         - /tmp/gh-aw/agent/pinterest-release-source.json
       permissions:
@@ -83,17 +87,17 @@ safe-outputs:
           max-length: 8000
       steps:
         - name: Check out the website repository
-          uses: actions/checkout@v7
+          uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
           with:
             ref: ${{ github.event.repository.default_branch }}
             persist-credentials: false
             token: ${{ secrets.GH_AW_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
         - name: Set up Node.js
-          uses: actions/setup-node@v7
+          uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
           with:
             node-version: "24"
         - name: Set up the repository pnpm version
-          uses: pnpm/action-setup@v4
+          uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
           with:
             run_install: false
         - name: Verify pnpm version matches packageManager
@@ -101,7 +105,9 @@ safe-outputs:
         - name: Install dependencies with frozen lockfile
           run: pnpm install --frozen-lockfile
         - name: Validate AI output, insert release, and verify patch scope
-          run: node scripts/deliver-pinterest-release.mjs "$GITHUB_EVENT_PATH" "$GH_AW_AGENT_OUTPUT"
+          env:
+            PINTEREST_RELEASE_SOURCE_PATH: ${{ runner.temp }}/gh-aw/safe-jobs/agent/pinterest-release-source.json
+          run: node scripts/deliver-pinterest-release.mjs "$GITHUB_EVENT_PATH" "$GH_AW_AGENT_OUTPUT" "$PINTEREST_RELEASE_SOURCE_PATH"
         - name: Run tests
           run: pnpm test
         - name: Run type-check

@@ -1,3 +1,5 @@
+import path from "node:path";
+
 // Shared deterministic logic for the Pinterest release automation pipeline.
 // Used by prepare-pinterest-release-source.mjs, deliver-pinterest-release.mjs,
 // open-pinterest-release-pr.mjs, and the unit tests.
@@ -5,6 +7,9 @@
 export const SOURCE_REPOSITORY = "sinehypernova-0718/n8n-nodes-pinterest";
 export const DISPATCH_ACTION = "pinterest_release_published";
 export const SOURCE_SCHEMA = "pinterest-release-source/v1";
+export const SOURCE_DOC_FILENAME = "pinterest-release-source.json";
+export const SOURCE_DOC_AGENT_PATH = "/tmp/gh-aw/agent/" + SOURCE_DOC_FILENAME;
+export const SOURCE_DOC_SAFE_OUTPUT_RELATIVE_PATH = "agent/" + SOURCE_DOC_FILENAME;
 
 export const MAX_SECTION_CHARS = 6000;
 export const MAX_SOURCE_DOC_CHARS = 18000;
@@ -330,6 +335,47 @@ export async function collectReleaseSource({
     commits,
     missingSources,
   });
+}
+
+export function resolveSourceDocPath(agentOutputPath, explicitSourcePath) {
+  if (typeof explicitSourcePath === "string" && explicitSourcePath.trim()) {
+    return path.resolve(explicitSourcePath);
+  }
+  return path.join(path.dirname(path.resolve(agentOutputPath)), "agent", SOURCE_DOC_FILENAME);
+}
+
+// The normalized source document is an artifact produced deterministically
+// before the agent runs and carried into the safe-output job. Treat it as
+// required and verify it still matches the trusted dispatch event before using
+// it for reference validation.
+export function validateNormalizedSource(doc, context) {
+  if (!isPlainObject(doc)) fail("invalid release source artifact: expected one JSON object");
+  if (doc.schema !== SOURCE_SCHEMA)
+    fail("invalid release source artifact: unexpected schema " + JSON.stringify(doc.schema));
+  const trusted = doc.trusted;
+  if (!isPlainObject(trusted)) fail("invalid release source artifact: missing trusted metadata");
+  const expected = {
+    version: context.version,
+    tag: context.tag,
+    date: context.date,
+    publishedAt: context.publishedAt,
+    prerelease: context.prerelease,
+    status: context.status,
+    releaseUrl: context.releaseUrl,
+    npmUrl: context.npmUrl,
+    sourceRepository: context.sourceRepository,
+  };
+  for (const [key, value] of Object.entries(expected)) {
+    if (trusted[key] !== value)
+      fail(`release source artifact ${key} does not match the trusted dispatch event`);
+  }
+  if (typeof doc.releaseNotes !== "string" || typeof doc.changelogSection !== "string")
+    fail("invalid release source artifact: release notes and changelog section must be strings");
+  if (!doc.releaseNotes.trim() && !doc.changelogSection.trim())
+    fail("invalid release source artifact: no release notes or changelog section");
+  if (!Array.isArray(doc.relatedPullRequests) || !Array.isArray(doc.commits))
+    fail("invalid release source artifact: related pull requests and commits must be arrays");
+  return doc;
 }
 
 // Exported for deterministic fixture tests of normalization/bounds without GitHub.

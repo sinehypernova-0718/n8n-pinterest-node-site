@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as libNs from "../scripts/lib/pinterest-release.mjs";
+import { addDays, futureReleaseDate, readBaselineReleases } from "./release-fixtures";
 
 const lib: any = libNs;
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -12,6 +13,8 @@ const BASELINE = path.join(REPO_ROOT, "data/releases.ts");
 const WORKFLOW_MD = path.join(REPO_ROOT, ".github/workflows/pinterest-release-entry.md");
 const WORKFLOW_LOCK = path.join(REPO_ROOT, ".github/workflows/pinterest-release-entry.lock.yml");
 const EMPTY_RELEASES = 'export const releases: Release[] = [];\n';
+const FUTURE_DATE = futureReleaseDate(readBaselineReleases());
+const MISMATCH_DATE = addDays(FUTURE_DATE, -1);
 
 function makeEvent(overrides: Record<string, unknown> = {}, payloadOverrides: Record<string, unknown> = {}) {
   const tag = (payloadOverrides.tag_name as string) || "v9.9.9";
@@ -21,9 +24,9 @@ function makeEvent(overrides: Record<string, unknown> = {}, payloadOverrides: Re
       source_repository: "sinehypernova-0718/n8n-nodes-pinterest",
       tag_name: tag,
       release_url: `https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/${tag}`,
-      published_at: "2026-12-30T10:00:00Z",
+      published_at: FUTURE_DATE + "T10:00:00Z",
       release_body: "Adds a new widget operation.",
-      changelog_section: "## [v9.9.9] - 2026-12-30\n- Adds a new widget operation.",
+      changelog_section: "## [v9.9.9] - " + FUTURE_DATE + "\n- Adds a new widget operation.",
       prerelease: false,
       ...payloadOverrides,
     },
@@ -38,7 +41,7 @@ function context(releasesSource = EMPTY_RELEASES, event = makeEvent()) {
 function validEntry(overrides: Record<string, unknown> = {}) {
   return {
     version: "9.9.9",
-    date: "2026-12-30",
+    date: FUTURE_DATE,
     title: "Widget Operation",
     summary: "Adds a new widget operation.",
     type: "feature",
@@ -64,14 +67,14 @@ function sourceRoutes(extra: Record<string, { status: number; body: unknown }> =
   const release = {
     tag_name: "v9.9.9",
     html_url: "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v9.9.9",
-    published_at: "2026-12-30T10:00:00Z",
+    published_at: FUTURE_DATE + "T10:00:00Z",
     prerelease: false,
     draft: false,
     body: "Adds a new widget operation.",
   };
   return {
     "/releases/tags/v9.9.9": { status: 200, body: release },
-    "/contents/CHANGELOG.md": { status: 200, body: "# Changelog\n## [v9.9.9] - 2026-12-30\n- Adds a new widget operation.\n## [v9.9.8] - 2026-12-01\n- Old.\n" },
+    "/contents/CHANGELOG.md": { status: 200, body: "# Changelog\n## [v9.9.9] - " + FUTURE_DATE + "\n- Adds a new widget operation.\n## [v9.9.8] - 2026-12-01\n- Old.\n" },
     "/releases?per_page=30": {
       status: 200,
       body: [{ tag_name: "v9.9.8", published_at: "2026-12-01T00:00:00Z", draft: false }],
@@ -106,24 +109,65 @@ function makeGitSandbox() {
   return root;
 }
 
-function runDeliver(root: string, event: object, agentOutput: object) {
+function makeSourceDoc(event: any) {
+  const payload = event.client_payload;
+  const tag = payload.tag_name as string;
+  const version = tag.slice(1);
+  return {
+    schema: lib.SOURCE_SCHEMA,
+    trusted: {
+      version,
+      tag,
+      date: payload.published_at.slice(0, 10),
+      publishedAt: payload.published_at,
+      prerelease: payload.prerelease,
+      status: payload.prerelease ? "prerelease" : "published",
+      releaseUrl: payload.release_url,
+      npmUrl: lib.expectedNpmUrl(version),
+      sourceRepository: payload.source_repository,
+    },
+    releaseNotes: payload.release_body,
+    changelogSection: payload.changelog_section,
+    relatedPullRequests: [{ number: 12, title: "Widget one", url: "https://github.com/example/pull/12" }],
+    commits: [],
+    missingSources: [],
+    truncated: { releaseNotes: false, changelogSection: false },
+  };
+}
+
+// Mirrors the compiled safe-output job layout: agent_output.json and
+// agent/pinterest-release-source.json both live under safe-jobs/.
+function runDeliver(
+  root: string,
+  event: object,
+  agentOutput: object,
+  options: { omitSource?: boolean; sourceDoc?: any } = {},
+) {
   const eventPath = path.join(root, "event.json");
-  const outputPath = path.join(root, "agent_output.json");
+  const safeJobsDir = path.join(root, "runner-temp", "gh-aw", "safe-jobs");
+  const agentDir = path.join(safeJobsDir, "agent");
+  fs.mkdirSync(agentDir, { recursive: true });
+  const outputPath = path.join(safeJobsDir, "agent_output.json");
+  const sourcePath = path.join(agentDir, "pinterest-release-source.json");
   fs.writeFileSync(eventPath, JSON.stringify(event), "utf8");
   fs.writeFileSync(outputPath, JSON.stringify(agentOutput), "utf8");
-  return spawnSync(process.execPath, [DELIVER, eventPath, outputPath], {
+  if (options.omitSource) {
+    fs.rmSync(sourcePath, { force: true });
+  } else {
+    fs.writeFileSync(sourcePath, JSON.stringify(options.sourceDoc ?? makeSourceDoc(event)), "utf8");
+  }
+  return spawnSync(process.execPath, [DELIVER, eventPath, outputPath, sourcePath], {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, GITHUB_EVENT_PATH: "" },
   });
 }
-
 describe("event validation", () => {
   it("accepts a valid published release", () => {
     const ctx = context();
     expect(ctx.version).toBe("9.9.9");
     expect(ctx.status).toBe("published");
-    expect(ctx.date).toBe("2026-12-30");
+    expect(ctx.date).toBe(FUTURE_DATE);
   });
   it("accepts a valid prerelease", () => {
     const ctx = context(EMPTY_RELEASES, makeEvent({}, { tag_name: "v9.9.9-rc.1", prerelease: true }));
@@ -222,7 +266,7 @@ describe("AI output validation", () => {
     expect(() => lib.validateReleaseEntry(validEntry({ version: "1.0.0" }), ctx, options)).toThrow(/version mismatch/i);
   });
   it("rejects a date mismatch", () => {
-    expect(() => lib.validateReleaseEntry(validEntry({ date: "2026-12-29" }), ctx, options)).toThrow(/date mismatch/i);
+    expect(() => lib.validateReleaseEntry(validEntry({ date: MISMATCH_DATE }), ctx, options)).toThrow(/date mismatch/i);
   });
   it("rejects a prerelease mismatch", () => {
     expect(() => lib.validateReleaseEntry(validEntry({ status: "prerelease" }), ctx, options)).toThrow(/status mismatch/i);
@@ -294,6 +338,46 @@ describe("insertion and failure handling", () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+  it("reads the release source artifact from the actual safe-output path layout", () => {
+    const root = makeGitSandbox();
+    try {
+      const entry = validEntry({
+        summary: "Adds a new widget operation (#12).",
+        highlights: ["Adds a new widget operation.", "Keeps existing widget behavior."],
+      });
+      const result = runDeliver(root, makeEvent(), { items: [{ type: "submit_release_entry", entry: JSON.stringify(entry) }] });
+      expect(result.status).toBe(0);
+      expect(fs.readFileSync(path.join(root, "data/releases.ts"), "utf8")).toContain('"version": "9.9.9"');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("fails closed when the release source artifact is missing from the safe-output path", () => {
+    const root = makeGitSandbox();
+    try {
+      const before = fs.readFileSync(path.join(root, "data/releases.ts"), "utf8");
+      const result = runDeliver(root, makeEvent(), { items: [{ type: "submit_release_entry", entry: JSON.stringify(validEntry()) }] }, { omitSource: true });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/release source artifact is missing/i);
+      expect(fs.readFileSync(path.join(root, "data/releases.ts"), "utf8")).toBe(before);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("rejects a release source artifact that does not match the trusted event", () => {
+    const root = makeGitSandbox();
+    try {
+      const before = fs.readFileSync(path.join(root, "data/releases.ts"), "utf8");
+      const doc = makeSourceDoc(makeEvent());
+      doc.trusted.version = "1.2.3";
+      const result = runDeliver(root, makeEvent(), { items: [{ type: "submit_release_entry", entry: JSON.stringify(validEntry()) }] }, { sourceDoc: doc });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/release source artifact version does not match/i);
+      expect(fs.readFileSync(path.join(root, "data/releases.ts"), "utf8")).toBe(before);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("workflow fail-safe invariants", () => {
@@ -322,6 +406,13 @@ describe("workflow fail-safe invariants", () => {
     expect(agentSection).not.toContain("open-pinterest-release-pr");
     expect(agentSection).not.toContain("validate-release-patch");
   });
+  it("declares the release source artifact and passes its safe-output path explicitly", () => {
+    expect(md).toContain("artifacts:\n        - /tmp/gh-aw/agent/pinterest-release-source.json");
+    expect(md).toContain("PINTEREST_RELEASE_SOURCE_PATH: ${{ runner.temp }}/gh-aw/safe-jobs/agent/pinterest-release-source.json");
+    expect(lock).toContain("PINTEREST_RELEASE_SOURCE_PATH: ${{ runner.temp }}/gh-aw/safe-jobs/agent/pinterest-release-source.json");
+    expect(lock).toContain('deliver-pinterest-release.mjs "$GITHUB_EVENT_PATH" "$GH_AW_AGENT_OUTPUT" "$PINTEREST_RELEASE_SOURCE_PATH"');
+    expect(lock).toContain("pattern: \"{agent,agent-output-fallback}\"");
+  });
   it("gates delivery on agent success, detection success, and output type", () => {
     expect(submitSection).toMatch(/needs:\s*\n\s*- agent\s*\n\s*- detection/);
     expect(submitSection).toContain("needs.agent.result == 'success'");
@@ -329,7 +420,7 @@ describe("workflow fail-safe invariants", () => {
     expect(submitSection).toContain("contains(needs.agent.outputs.output_types, 'submit_release_entry')");
   });
   it("provisions exact pnpm and runs checks before PR creation", () => {
-    expect(md).toContain("pnpm/action-setup@v4");
+    expect(md).toContain("pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1");
     expect(md).toContain("pnpm install --frozen-lockfile");
     expect(md).not.toContain("--no-frozen-lockfile");
     expect(md).not.toContain("corepack");
@@ -349,6 +440,15 @@ describe("workflow fail-safe invariants", () => {
       expect(block).not.toContain("continue-on-error");
       expect(block).not.toContain("if: always()");
     }
+  });
+  it("request-reviewer handling fails closed instead of silently ignoring failures", () => {
+    const script = fs.readFileSync(path.join(REPO_ROOT, "scripts/open-pinterest-release-pr.mjs"), "utf8");
+    expect(script).not.toContain("allowFailure");
+    expect(script).toContain("failed to request review from");
+    expect(script).toContain("was not assigned to PR");
+    expect(script).toContain("cannot request review from");
+    expect(script).toContain('info.baseRefName !== "master"');
+    expect(script).toContain("requested_reviewers");
   });
   it("preserves independent threat detection and uses no built-in PR handler", () => {
     expect(md).toContain("threat-detection:");
