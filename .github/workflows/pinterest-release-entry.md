@@ -7,7 +7,7 @@ on:
       - pinterest_release_published
 
 # ---------------------------------------------------------------------------
-# AI Provider Configuration (unchanged OpenRouter/Pi credential mapping)
+# AI Provider Configuration (Token Harbor / Pi credential mapping)
 # ---------------------------------------------------------------------------
 engine:
   id: pi
@@ -17,14 +17,14 @@ engine:
   config: |
     {"settings": {"defaultTools": []}}
   env:
-    OPENAI_BASE_URL: https://openrouter.ai/api/v1
-    OPENAI_API_KEY: ${{ secrets.LLM_API_KEY }}
-    CODEX_API_KEY: ${{ secrets.LLM_API_KEY }}
-model: openrouter/openrouter/free
+    OPENAI_BASE_URL: https://tokenharbor.ai/v1
+    OPENAI_API_KEY: ${{ secrets.TOKENHARBOR_API_KEY }}
+    CODEX_API_KEY: ${{ secrets.TOKENHARBOR_API_KEY }}
+model: deepseek-v4.1-flash:free
 network:
   allowed:
     - defaults
-    - openrouter.ai
+    - tokenharbor.ai
 
 permissions:
   contents: read
@@ -131,9 +131,9 @@ safe-outputs:
       model-provider: openai
       model-catalog: false
       env:
-        OPENAI_BASE_URL: https://openrouter.ai/api/v1
-        OPENAI_API_KEY: ${{ secrets.LLM_API_KEY }}
-        CODEX_API_KEY: ${{ secrets.LLM_API_KEY }}
+        OPENAI_BASE_URL: https://tokenharbor.ai/v1
+        OPENAI_API_KEY: ${{ secrets.TOKENHARBOR_API_KEY }}
+        CODEX_API_KEY: ${{ secrets.TOKENHARBOR_API_KEY }}
 ---
 
 # Generate one Pinterest node release entry
