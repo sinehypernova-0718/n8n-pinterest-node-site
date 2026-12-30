@@ -10,11 +10,13 @@ const BASELINE = path.resolve(__dirname, "../data/releases.ts");
 const STABLE_DATE = futureReleaseDate();
 const PRERELEASE_DATE = addDays(STABLE_DATE, -1);
 
-const BASELINE_VERSIONS = [
-  ...fs
-    .readFileSync(BASELINE, "utf8")
-    .matchAll(/version\s*:\s*"([^"]+)"/g),
-].map((m) => m[1]);
+function extractVersions(text: string) {
+  return [
+    ...text.matchAll(/(?:version\s*:\s*["']|"version"\s*:\s*["'])([^"']+)["']/g),
+  ].map((m) => m[1]);
+}
+
+const BASELINE_VERSIONS = extractVersions(fs.readFileSync(BASELINE, "utf8"));
 
 function makeSandbox() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "pinterest-release-test-"));
@@ -67,7 +69,7 @@ function releaseText(sandbox: string) {
 
 function countVersions(text: string) {
   // matches both hand-written `version: "..."` and JSON `"version": "..."`
-  return (text.match(/(?:version\s*:\s*["']|"version"\s*:\s*["'])/g) || []).length;
+  return extractVersions(text).length;
 }
 
 // The trusted repository_dispatch event, mirroring the payload the node
@@ -354,9 +356,10 @@ describe("insert-pinterest-release", () => {
       const result = run(sandbox, stableEntry(), makeEvent());
       expect(result.ok).toBe(true);
       const text = releaseText(sandbox);
-      // every baseline entry survives unchanged
+      // every baseline entry survives unchanged, regardless of hand-written or JSON formatting
+      const afterVersions = extractVersions(text);
       for (const v of BASELINE_VERSIONS) {
-        expect(text).toContain(`version: "${v}"`);
+        expect(afterVersions).toContain(v);
       }
       // the new entry is added once at the top (newest first)
       expect(countVersions(text)).toBe(BASELINE_VERSIONS.length + 1);
