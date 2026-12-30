@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { validateDispatchEvent } from "./lib/pinterest-release.mjs";
+import { isReviewerRequested, validateDispatchEvent } from "./lib/pinterest-release.mjs";
 
 const eventPath = process.argv[2];
 if (!eventPath) {
@@ -44,13 +44,10 @@ function runGhJson(args) {
   }
 }
 
+// Only the current pending reviewRequests count. Historical reviews do not
+// mean a fresh review is requested, so an updated PR must request review again.
 function reviewerAlreadyAssigned(prInfo) {
-  const wanted = reviewer.toLowerCase();
-  const requested = (Array.isArray(prInfo?.reviewRequests) ? prInfo.reviewRequests : [])
-    .map((entry) => String(entry?.login || entry || "").toLowerCase());
-  const reviewed = (Array.isArray(prInfo?.reviews) ? prInfo.reviews : [])
-    .map((entry) => String(entry?.author?.login || "").toLowerCase());
-  return requested.includes(wanted) || reviewed.includes(wanted);
+  return isReviewerRequested(prInfo, reviewer);
 }
 
 function fetchPr(prNumber) {
@@ -61,7 +58,7 @@ function fetchPr(prNumber) {
     "-R",
     repo,
     "--json",
-    "number,url,author,baseRefName,reviewRequests,reviews,autoMergeRequest",
+    "number,url,author,baseRefName,reviewRequests,autoMergeRequest",
   ]);
 }
 

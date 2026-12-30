@@ -378,6 +378,15 @@ export function validateNormalizedSource(doc, context) {
   return doc;
 }
 
+export function isReviewerRequested(prInfo, reviewer) {
+  const wanted = String(reviewer || "").toLowerCase();
+  if (!isPlainObject(prInfo) || !Array.isArray(prInfo.reviewRequests)) return false;
+  return prInfo.reviewRequests.some((entry) => {
+    const login = typeof entry === "string" ? entry : entry?.login;
+    return String(login || "").toLowerCase() === wanted;
+  });
+}
+
 // Exported for deterministic fixture tests of normalization/bounds without GitHub.
 export function normalizeReleaseSourceForTest(input) {
   return buildNormalizedSource(input);

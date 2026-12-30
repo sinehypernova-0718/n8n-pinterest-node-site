@@ -449,6 +449,25 @@ describe("workflow fail-safe invariants", () => {
     expect(script).toContain("cannot request review from");
     expect(script).toContain('info.baseRefName !== "master"');
     expect(script).toContain("requested_reviewers");
+    expect(script).toContain("isReviewerRequested");
+    expect(script).not.toContain("prInfo.reviews");
+  });
+  it("treats only the current pending reviewRequests as an active reviewer assignment", () => {
+    expect(lib.isReviewerRequested({ reviewRequests: [{ login: "sinehypernova-0718" }] }, "sinehypernova-0718")).toBe(true);
+    expect(lib.isReviewerRequested({ reviewRequests: [{ login: "SINEHYPERNOVA-0718" }] }, "sinehypernova-0718")).toBe(true);
+    expect(lib.isReviewerRequested({ reviewRequests: [] }, "sinehypernova-0718")).toBe(false);
+    // A historical review on an updated PR must not skip a fresh review request.
+    expect(
+      lib.isReviewerRequested(
+        {
+          reviewRequests: [],
+          reviews: [{ author: { login: "sinehypernova-0718" }, state: "COMMENTED" }],
+        },
+        "sinehypernova-0718",
+      ),
+    ).toBe(false);
+    expect(lib.isReviewerRequested({ reviewRequests: [{ login: "someone-else" }] }, "sinehypernova-0718")).toBe(false);
+    expect(lib.isReviewerRequested(null, "sinehypernova-0718")).toBe(false);
   });
   it("preserves independent threat detection and uses no built-in PR handler", () => {
     expect(md).toContain("threat-detection:");
