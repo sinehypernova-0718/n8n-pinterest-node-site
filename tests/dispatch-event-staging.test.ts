@@ -3,12 +3,14 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { futureReleaseDate } from "./release-fixtures";
 
 const REPO_ROOT = path.resolve(__dirname, "..");
 const INSERT_SCRIPT = path.join(REPO_ROOT, "scripts/insert-pinterest-release.mjs");
 const BASELINE_RELEASES = path.join(REPO_ROOT, "data/releases.ts");
 const WORKFLOW_MD = path.join(REPO_ROOT, ".github/workflows/pinterest-release-entry.md");
 const WORKFLOW_LOCK = path.join(REPO_ROOT, ".github/workflows/pinterest-release-entry.lock.yml");
+const FUTURE_DATE = futureReleaseDate();
 
 describe("dispatch event staging without inherited GITHUB_EVENT_PATH", () => {
   it("accepts a staged dispatch-event.json argument when GITHUB_EVENT_PATH is empty", () => {
@@ -28,16 +30,16 @@ describe("dispatch event staging without inherited GITHUB_EVENT_PATH", () => {
           tag_name: "v9.9.9",
           release_url:
             "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v9.9.9",
-          published_at: "2026-12-30T10:00:00Z",
+          published_at: `${FUTURE_DATE}T10:00:00Z`,
           release_body: "Release notes body",
-          changelog_section: "## [9.9.9] - 2026-12-30\n- Added feature",
+          changelog_section: `## [9.9.9] - ${FUTURE_DATE}\n- Added feature`,
           prerelease: false,
         },
       };
 
       const entry = {
         version: "9.9.9",
-        date: "2026-12-30",
+        date: FUTURE_DATE,
         title: "Staged Dispatch Test",
         summary: "Verifies insertion using staged dispatch-event.json.",
         type: "feature",
@@ -71,16 +73,17 @@ describe("dispatch event staging without inherited GITHUB_EVENT_PATH", () => {
     }
   });
 
-  it("configures 70 AI credits and stages dispatch-event.json in workflow source and lock", () => {
+  it("uses bounded AI limits and deterministic source preparation in workflow source and lock", () => {
     const md = fs.readFileSync(WORKFLOW_MD, "utf8");
     const lock = fs.readFileSync(WORKFLOW_LOCK, "utf8");
 
-    expect(md).toContain("max-ai-credits: 70");
-    expect(md).toContain("/tmp/gh-aw/agent/dispatch-event.json");
+    expect(md).toContain("max-ai-credits: 35");
+    expect(md).toContain("max-turns: 6");
+    expect(md).toContain("prepare-pinterest-release-source.mjs");
 
-    expect(lock).toContain('GH_AW_MAX_AI_CREDITS="70"');
-    expect(lock).toContain('GH_AW_MAX_AI_CREDITS: "70"');
-    expect(lock).toContain("Stage trusted dispatch event JSON for agent");
-    expect(lock).toContain('cp "${GITHUB_EVENT_PATH}" /tmp/gh-aw/agent/dispatch-event.json');
+    expect(lock).toContain('GH_AW_MAX_AI_CREDITS="35"');
+    expect(lock).toContain('GH_AW_MAX_TURNS: "6"');
+    expect(lock).toContain("prepare-pinterest-release-source.mjs");
+    expect(lock).not.toContain("/tmp/gh-aw/agent/dispatch-event.json");
   });
 });
