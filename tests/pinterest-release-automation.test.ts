@@ -480,6 +480,39 @@ describe("AI output validation", () => {
     expect(entry.githubReleaseUrl).toBe(ctx.releaseUrl);
     expect(entry.npmUrl).toBe(ctx.npmUrl);
   });
+  it("normalizes Markdown backtick delimiters around the npm package name", () => {
+    const failingNpmUrl =
+      "https://www.npmjs.com/package/`@sinehypernova-0718/n8n-nodes-pinterest`/v/0.5.0";
+    const failingCtx = lib.validateDispatchEvent(makeEvent({}, { tag_name: "v0.5.0" }), {
+      releasesSource: EMPTY_RELEASES,
+    });
+    const rawEntry = validEntry({
+      version: "0.5.0",
+      githubReleaseUrl: "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v0.5.0",
+      npmUrl: failingNpmUrl,
+    });
+    const entry = lib.validateReleaseEntry(rawEntry, failingCtx, options);
+    expect(entry.npmUrl).toBe(failingCtx.npmUrl);
+    const extracted = lib.extractEntryFromAgentOutput(
+      { items: [{ type: "submit_release_entry", entry: JSON.stringify(rawEntry) }] },
+      failingCtx,
+      options,
+    );
+    expect(extracted.npmUrl).toBe(failingCtx.npmUrl);
+  });
+  it("still rejects genuinely incorrect npmUrl values after backtick normalization", () => {
+    const base = "https://www.npmjs.com/package/`@sinehypernova-0718/n8n-nodes-pinterest`/v/9.9.9";
+    for (const npmUrl of [
+      base.replace("/v/9.9.9", "/v/9.9.8"),
+      base + "/",
+      base.replace("https://", "http://"),
+      base.replace("`@sinehypernova-0718/n8n-nodes-pinterest`", "`@sinehypernova-0718/n8n-nodes-pinterest"),
+      base.replace("/v/9.9.9", "/v/`9.9.9`"),
+      "`" + base.replace("`@sinehypernova-0718/n8n-nodes-pinterest`", "@sinehypernova-0718/n8n-nodes-pinterest") + "`",
+    ]) {
+      expect(() => lib.validateReleaseEntry(validEntry({ npmUrl }), ctx, options)).toThrow(/npmUrl mismatch/i);
+    }
+  });
   it("rejects any reconstructed or normalized npmUrl", () => {
     const valid = "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/9.9.9";
     for (const npmUrl of [
