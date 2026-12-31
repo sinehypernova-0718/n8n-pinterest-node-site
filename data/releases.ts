@@ -3,6 +3,31 @@ import { validateReleases } from "@/lib/release-schema";
 
 export const releases: Release[] = [
   {
+    "version": "0.5.0",
+    "date": "2026-12-28",
+    "title": "Pinterest node adds Ads and Ad Groups resources",
+    "summary": "This release adds Ads and Ad Groups resources to the Pinterest n8n node, along with CI and publishing improvements such as OIDC trusted publishing.",
+    "type": "feature",
+    "highlights": [
+      "Added an Ad Groups resource to the Pinterest node.",
+      "Added Ads resource operations and follow-up fixes addressing review findings.",
+      "Aligned Ads previews and beta filter guidance.",
+      "Publishing now prefers OIDC trusted publishing, with token as a fallback.",
+      "Website automation dispatch now includes the prerelease flag in the payload."
+    ],
+    "githubReleaseUrl": "https://github.com/sinehypernova-0718/n8n-nodes-pinterest/releases/tag/v0.5.0",
+    "npmUrl": "https://www.npmjs.com/package/@sinehypernova-0718/n8n-nodes-pinterest/v/0.5.0",
+    "tags": [
+      "pinterest",
+      "ads",
+      "ad-groups",
+      "n8n-node",
+      "trusted-publishing",
+      "release-automation"
+    ],
+    "status": "published"
+  },
+  {
     version: "0.4.0",
     date: "2026-12-05",
     title: "AB Test & Campaign Management",
