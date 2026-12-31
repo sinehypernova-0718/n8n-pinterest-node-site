@@ -586,6 +586,13 @@ function ensureSingleLine(value) {
   return typeof value === "string" && !/[\r\n]/.test(value) && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
+// Strip paired Markdown inline-code delimiters only; the result must still
+// match the trusted canonical URL exactly.
+function normalizeMarkdownBacktickDelimiters(value) {
+  if (typeof value !== "string") return value;
+  return value.replace(/`([^`]+)`/g, "$1");
+}
+
 export function validateReleaseEntry(rawEntry, context, {
   sourceText = "",
   relatedPullRequestNumbers = [],
@@ -610,7 +617,8 @@ export function validateReleaseEntry(rawEntry, context, {
     fail(`date mismatch: entry ${entry.date} does not equal trusted date ${context.date}`);
   if (entry.githubReleaseUrl !== context.releaseUrl)
     fail("githubReleaseUrl mismatch: entry does not equal the canonical release URL");
-  if (entry.npmUrl !== context.npmUrl) fail("npmUrl mismatch: entry does not equal the expected npm version URL");
+  const npmUrl = normalizeMarkdownBacktickDelimiters(entry.npmUrl);
+  if (npmUrl !== context.npmUrl) fail("npmUrl mismatch: entry does not equal the expected npm version URL");
   if (!["published", "prerelease"].includes(entry.status)) fail("unsupported release status: " + entry.status);
   if (entry.status !== context.status)
     fail(`status mismatch: entry ${entry.status} conflicts with trusted prerelease ${context.prerelease}`);
@@ -676,7 +684,7 @@ export function validateReleaseEntry(rawEntry, context, {
     type: entry.type,
     highlights: entry.highlights.map((h) => h.trim()),
     githubReleaseUrl: entry.githubReleaseUrl,
-    npmUrl: entry.npmUrl,
+    npmUrl,
     tags: entry.tags,
     status: entry.status,
   };
