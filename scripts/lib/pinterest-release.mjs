@@ -586,11 +586,13 @@ function ensureSingleLine(value) {
   return typeof value === "string" && !/[\r\n]/.test(value) && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
-// Strip paired Markdown inline-code delimiters only; the result must still
-// match the trusted canonical URL exactly.
-function normalizeMarkdownBacktickDelimiters(value) {
+// Strip Markdown inline-code delimiters only when they wrap the package
+// segment of an npm version URL; the normalized URL must still match the
+// trusted canonical URL exactly.
+function normalizeNpmUrlBackticks(value) {
   if (typeof value !== "string") return value;
-  return value.replace(/`([^`]+)`/g, "$1");
+  const match = /^(https:\/\/www\.npmjs\.com\/package\/)`([^`]+)`(\/v\/[^/`]+)$/.exec(value);
+  return match ? `${match[1]}${match[2]}${match[3]}` : value;
 }
 
 export function validateReleaseEntry(rawEntry, context, {
@@ -617,7 +619,7 @@ export function validateReleaseEntry(rawEntry, context, {
     fail(`date mismatch: entry ${entry.date} does not equal trusted date ${context.date}`);
   if (entry.githubReleaseUrl !== context.releaseUrl)
     fail("githubReleaseUrl mismatch: entry does not equal the canonical release URL");
-  const npmUrl = normalizeMarkdownBacktickDelimiters(entry.npmUrl);
+  const npmUrl = normalizeNpmUrlBackticks(entry.npmUrl);
   if (npmUrl !== context.npmUrl) fail("npmUrl mismatch: entry does not equal the expected npm version URL");
   if (!["published", "prerelease"].includes(entry.status)) fail("unsupported release status: " + entry.status);
   if (entry.status !== context.status)

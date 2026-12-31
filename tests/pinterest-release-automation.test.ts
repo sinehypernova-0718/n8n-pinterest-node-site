@@ -507,6 +507,8 @@ describe("AI output validation", () => {
       base + "/",
       base.replace("https://", "http://"),
       base.replace("`@sinehypernova-0718/n8n-nodes-pinterest`", "`@sinehypernova-0718/n8n-nodes-pinterest"),
+      base.replace("/v/9.9.9", "/v/`9.9.9`"),
+      "`" + base.replace("`@sinehypernova-0718/n8n-nodes-pinterest`", "@sinehypernova-0718/n8n-nodes-pinterest") + "`",
     ]) {
       expect(() => lib.validateReleaseEntry(validEntry({ npmUrl }), ctx, options)).toThrow(/npmUrl mismatch/i);
     }
